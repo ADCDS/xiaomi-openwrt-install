@@ -126,6 +126,11 @@ class Abort(Exception):
     pass
 
 
+class RouterNotFound(Abort):
+    """The rebooted router never answered where it was looked for. On a
+    wired install the usual cause is the cable, so the hint asks about it."""
+
+
 def confirm(question, assume_yes):
     if assume_yes:
         log(t("[?] {question} -- assumed yes (--yes)", question=question))
@@ -1450,8 +1455,8 @@ def wait_and_discover(iface, deadline_s=420, fallback=None,
                 linklocal_note = note
             time.sleep(5)
     reasons = "; ".join(n for n in (fallback_note, linklocal_note) if n)
-    raise Abort(f"nothing appeared on {iface} within {deadline_s}s"
-                + (f" -- last: {reasons}" if reasons else ""))
+    raise RouterNotFound(f"nothing appeared on {iface} within {deadline_s}s"
+                         + (f" -- last: {reasons}" if reasons else ""))
 
 
 def flash_stage_host(args, profile, explicit_host):
@@ -1720,18 +1725,46 @@ def continuation_hint(manifest_path=None, error=None):
     if not path:
         return None
     try:
-        phase = load_resume_manifest(path).get("phase")
+        manifest = load_resume_manifest(path)
     except Abort:
         return None
+    phase = manifest.get("phase")
     if phase == "preflight-complete":
         return t("[!] to continue this install, run: {command}\n"
                  "    The router reconnects by itself; after a lost link that can "
                  "take up to 30 minutes.",
                  command=rerun_command("--resume-manifest", path))
     if phase == "pivot-complete":
-        return t("[!] the router is in the RAM installer; to continue, run: {command}",
+        hint = t("[!] the router is in the RAM installer; to continue, run: {command}",
                  command=rerun_command("--stage", "flash", "--resume-manifest", path))
+        port = wan_port_hint(manifest, error)
+        return f"{hint}\n{port}" if port else hint
     return None
+
+
+def wan_port_hint(manifest, error):
+    """Ask about the cable when a wired install lost the RAM system.
+
+    Stock firmware auto-detects which port is WAN, and if none are connected to
+    a WAN uplink, it seems to respond to DHCP on any port. However, OpenWrt
+    claims a fixed port (the profile's wan_port) as the WAN port - it does not
+    answer DHCP on this port, and the firewall rejects SSH connections.
+
+    This causes the script to fail while waiting for the RAM installer."""
+    if not isinstance(error, RouterNotFound):
+        return None
+    if manifest.get("transport") != "wired":
+        return None
+    try:
+        port = devices.get_profile(manifest.get("profile")).wan_port
+    except ValueError:              # none recorded, or not one we know
+        return None
+    if not port:
+        return None
+    return t("[!] wired install: is the cable in the port OpenWrt uses as WAN "
+             "({port})? Move the cable to another port, then run the command "
+             "above.",
+             port=port)
 
 
 def verification_command(manifest_path, interface=None, host=None):
@@ -1916,7 +1949,7 @@ def flash(host, rel, images, assume_yes, profile, image_cache, cfg_tar=None,
                     "sysupgrade can be launched")
     if not wait_for_openwrt(host, router_iface=router_iface,
                             passwords=RAM_PASSWORDS):
-        raise Abort(
+        raise RouterNotFound(
             f"nothing answering ssh on {host}. If the release initramfs does "
             "not bring the radios up, this needs a LAN cable -- see the note "
             "in the README about the installer Wi-Fi build.")

@@ -108,6 +108,8 @@ RU = {
         "[!] чтобы продолжить установку, выполните: {command}\n    Роутер подключится сам; после потери связи это может занять до 30 минут.",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] роутер находится в RAM-установщике; чтобы продолжить, выполните: {command}",
+    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
+        "[!] установка по кабелю: не подключён ли кабель к порту, который OpenWrt использует как WAN ({port})? Переключите кабель в другой порт и выполните команду выше.",
     "no root shell; the AP may not have come back":
         "root-доступ не получен; возможно, точка доступа не поднялась",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -270,6 +272,8 @@ ZH_CN = {
         "[!] 要继续本次安装，请运行：{command}\n    路由器会自行重新连接；断链后最多可能需要 30 分钟。",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] 路由器当前处于 RAM 安装系统；要继续，请运行：{command}",
+    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
+        "[!] 有线安装：网线是否插在了 OpenWrt 用作 WAN 的网口（{port}）上？请把网线换到其他网口，然后运行上面的命令。",
     "no root shell; the AP may not have come back":
         "未获得 root shell；AP 可能尚未恢复",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -432,6 +436,8 @@ PT_BR = {
         "[!] para continuar esta instalação, execute: {command}\n    O roteador se reconecta sozinho; depois de perder o link, isso pode levar até 30 minutos.",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] o roteador está no instalador em RAM; para continuar, execute: {command}",
+    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
+        "[!] instalação por cabo: o cabo está na porta que o OpenWrt usa como WAN ({port})? Mude o cabo para outra porta e execute o comando acima.",
     "no root shell; the AP may not have come back":
         "sem shell de root; o AP pode não ter voltado",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
