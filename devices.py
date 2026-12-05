@@ -39,6 +39,7 @@ class DeviceProfile:
     stock_slot0: tuple[int, int]
     openwrt_partitions: dict[str, tuple[int, int]]
     firstboot_script: str
+    wan_port: str = ""
 
 
 RD03V2 = DeviceProfile(
@@ -111,6 +112,7 @@ RD03V2 = DeviceProfile(
         "rootfs": (0x2E80000, 0x5180000),
     },
     firstboot_script="99-rd03v2-firstboot",
+    wan_port="the leftmost port, next to the power input",
 )
 
 

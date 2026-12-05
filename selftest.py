@@ -2711,6 +2711,30 @@ def test_install_failure_hint():
               hint_at("flash-started") == "")
     check("no manifest, no hint", install.continuation_hint("/nonexistent/resume.json") is None)
 
+    lost = install.RouterNotFound("nothing appeared on Ethernet within 420s")
+    port = devices.RD03V2.wan_port
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "resume.json")
+        def hint_for(transport, error, profile="rd03v2"):
+            install._write_resume_data(path, {"version": 1, "phase": "pivot-complete",
+                                              "transport": transport,
+                                              "profile": profile})
+            return install.continuation_hint(path, error=error) or ""
+        wired = hint_for("wired", lost)
+        check("a wired install that lost the RAM system asks about the WAN port",
+              port and port in wired and "WAN" in wired
+              and "--stage flash --resume-manifest" in wired
+              and wired.index("--stage flash") < wired.index(port), wired)
+        check("over Wi-Fi the cable is not the suspect",
+              port not in hint_for("wifi", lost))
+        check("another failure after the pivot does not blame the cable",
+              port not in hint_for("wired", install.Abort("board_name is 'x'")))
+        check("an unknown profile drops the port question, not the resume line",
+              "--stage flash" in hint_for("wired", lost, profile="nope")
+              and port not in hint_for("wired", lost, profile="nope"))
+    check("losing the box after the pivot is a RouterNotFound",
+          issubclass(install.RouterNotFound, install.Abort))
+
 
 def test_log_sink_failure():
     print("\n[a transcript that can't be written doesn't stop the run (#12)]")

@@ -35,6 +35,10 @@ Factory-reset the router and leave it at Xiaomi's setup wizard. **Do not finish
 the web wizard.** Connect the computer to a LAN port or to the router's open
 factory Wi-Fi network. Keep the router on stable power.
 
+Note that the RD03v2 doesn't have any marked WAN ports, but OpenWrt will use
+the leftmost Ethernet port (next to the power input) as a WAN port by default.
+Do not use this port for wired installation.
+
 Use an isolated link. If using factory Wi-Fi, ensure no other client is joined.
 The temporary root callback uses a per-run token and peer checks, while the
 stock firmware cannot provide an authenticated encrypted channel for this
