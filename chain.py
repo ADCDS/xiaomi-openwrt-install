@@ -84,10 +84,21 @@ _LOG_SINK = None
 
 
 def log(msg):
+    """Print `msg`, and copy it to the transcript if one is set. A transcript
+    that can no longer be written (its folder deleted, the disk full) is
+    dropped with one warning: the install matters more than its log (#12)."""
+    global _LOG_SINK
     print(msg, flush=True)
-    if _LOG_SINK is not None:
-        _LOG_SINK.write(msg + "\n")
-        _LOG_SINK.flush()
+    sink = _LOG_SINK
+    if sink is None:
+        return
+    try:
+        sink.write(msg + "\n")
+        sink.flush()
+    except (OSError, ValueError) as exc:
+        _LOG_SINK = None
+        print(f"[!] the transcript can no longer be written ({exc}); "
+              "carrying on without it", flush=True)
 
 
 def set_log_sink(fh):

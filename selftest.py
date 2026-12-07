@@ -2680,6 +2680,39 @@ def test_install_failure_hint():
     check("no manifest, no hint", install.continuation_hint("/nonexistent/resume.json") is None)
 
 
+def test_log_sink_failure():
+    print("\n[a transcript that can't be written doesn't stop the run (#12)]")
+    import chain
+
+    class Gone:
+        writes = 0
+
+        def write(self, _text):
+            Gone.writes += 1
+            raise FileNotFoundError(2, "No such file or directory")
+
+        def flush(self):
+            pass
+
+    printed = []
+    with mock.patch.object(chain, "_LOG_SINK", Gone()), \
+            mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(a[0])):
+        try:
+            chain.log("first")
+            chain.log("second")
+            raised = None
+        except Exception as e:                                   # noqa: BLE001
+            raised = e
+        dropped = chain._LOG_SINK is None
+    check("a failed transcript write does not raise", raised is None, repr(raised))
+    check("the line still reaches the console, and so does the next one",
+          printed[0] == "first" and "second" in printed, str(printed))
+    check("it warns once and stops writing to the transcript",
+          dropped and Gone.writes == 1
+          and sum("transcript can no longer be written" in p for p in printed) == 1,
+          str(printed))
+
+
 def test_boot_env_gate():
     print("\n[flash stage: OpenWrt must read the boot environment (issue #7)]")
     import revert
@@ -3914,6 +3947,7 @@ def main():
     test_stock_image()
     test_expected_volume()
     test_install_failure_hint()
+    test_log_sink_failure()
     test_boot_env_gate()
     test_dtbread()
     test_updater()
