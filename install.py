@@ -1696,28 +1696,15 @@ def continuation_hint(manifest_path=None, error=None):
 
 
 def wan_port_hint(manifest, error):
-    """Ask about the cable when a wired install lost the RAM system.
-
-    Stock firmware auto-detects which port is WAN, and if none are connected to
-    a WAN uplink, it seems to respond to DHCP on any port. However, OpenWrt
-    claims a fixed port (the profile's wan_port) as the WAN port - it does not
-    answer DHCP on this port, and the firewall rejects SSH connections.
-
-    This causes the script to fail while waiting for the RAM installer."""
-    if not isinstance(error, RouterNotFound):
+    """Ask about the cable when a wired install lost the RAM system. OpenWrt
+    treats WAN, the leftmost port, as an uplink: it serves no DHCP there and
+    its firewall rejects SSH, so a cable left in it never finds the RAM system,
+    although stock answered on it."""
+    if not isinstance(error, RouterNotFound) or manifest.get("transport") != "wired":
         return None
-    if manifest.get("transport") != "wired":
-        return None
-    try:
-        port = devices.get_profile(manifest.get("profile")).wan_port
-    except ValueError:              # none recorded, or not one we know
-        return None
-    if not port:
-        return None
-    return t("[!] wired install: is the cable in the port OpenWrt uses as WAN "
-             "({port})? Move the cable to another port, then run the command "
-             "above.",
-             port=port)
+    return t("[!] wired install: is the cable in WAN, the leftmost port next to "
+             "the power input? OpenWrt does not answer there. Move it to one of "
+             "the other three ports (LAN2, LAN3, LAN4), then run the command above.")
 
 
 def verification_command(manifest_path, interface=None, host=None):

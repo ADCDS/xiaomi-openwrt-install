@@ -110,8 +110,8 @@ RU = {
         "[!] роутер находится в RAM-установщике; чтобы продолжить, выполните: {command}",
     "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
         "[!] в прошлом запуске root-доступ уже был получен; чтобы продолжить установку, выполните: {command}\n    Команда переиспользует этот root-канал; одноразовый триггер повторно не запускается.",
-    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
-        "[!] установка по кабелю: не подключён ли кабель к порту, который OpenWrt использует как WAN ({port})? Переключите кабель в другой порт и выполните команду выше.",
+    "[!] wired install: is the cable in WAN, the leftmost port next to the power input? OpenWrt does not answer there. Move it to one of the other three ports (LAN2, LAN3, LAN4), then run the command above.":
+        "[!] установка по кабелю: не подключён ли кабель к WAN — крайнему левому порту рядом с разъёмом питания? OpenWrt на нём не отвечает. Переключите кабель в любой из трёх других портов (LAN2, LAN3, LAN4) и выполните команду выше.",
     "no root shell; the AP may not have come back":
         "root-доступ не получен; возможно, точка доступа не поднялась",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -276,8 +276,8 @@ ZH_CN = {
         "[!] 路由器当前处于 RAM 安装系统；要继续，请运行：{command}",
     "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
         "[!] 上次运行已记录 root shell 建立；要继续本次安装，请运行：{command}\n    该命令会复用该 shell；一次性触发器不会再次运行。",
-    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
-        "[!] 有线安装：网线是否插在了 OpenWrt 用作 WAN 的网口（{port}）上？请把网线换到其他网口，然后运行上面的命令。",
+    "[!] wired install: is the cable in WAN, the leftmost port next to the power input? OpenWrt does not answer there. Move it to one of the other three ports (LAN2, LAN3, LAN4), then run the command above.":
+        "[!] 有线安装：网线是否插在了 WAN 口（最左侧、电源接口旁边的网口）？OpenWrt 在该网口上不会应答。请把网线换到其余三个网口之一（LAN2、LAN3、LAN4），然后运行上面的命令。",
     "no root shell; the AP may not have come back":
         "未获得 root shell；AP 可能尚未恢复",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -442,8 +442,8 @@ PT_BR = {
         "[!] o roteador está no instalador em RAM; para continuar, execute: {command}",
     "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
         "[!] a execução anterior registrou que o shell de root subiu; para continuar esta instalação, execute: {command}\n    O comando reutiliza esse shell; o gatilho de uso único não é acionado de novo.",
-    "[!] wired install: is the cable in the port OpenWrt uses as WAN ({port})? Move the cable to another port, then run the command above.":
-        "[!] instalação por cabo: o cabo está na porta que o OpenWrt usa como WAN ({port})? Mude o cabo para outra porta e execute o comando acima.",
+    "[!] wired install: is the cable in WAN, the leftmost port next to the power input? OpenWrt does not answer there. Move it to one of the other three ports (LAN2, LAN3, LAN4), then run the command above.":
+        "[!] instalação por cabo: o cabo está na WAN, a porta mais à esquerda, ao lado da entrada de energia? O OpenWrt não responde nela. Mude o cabo para uma das outras três portas (LAN2, LAN3, LAN4) e execute o comando acima.",
     "no root shell; the AP may not have come back":
         "sem shell de root; o AP pode não ter voltado",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
