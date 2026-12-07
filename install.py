@@ -1643,8 +1643,11 @@ def rerun_command(*arguments):
     return shlex.join(["python3", os.path.realpath(__file__), *arguments])
 
 
-# The manifest of the run in progress, for the hint printed if it fails.
+# The manifest and stage of the run in progress, for the hint printed if it
+# fails. The stage keeps a --stage preflight/pivot run from being widened into
+# the full install by its continuation command.
 _ACTIVE_MANIFEST = None
+_ACTIVE_STAGE = None
 
 
 def continuation_hint(manifest_path=None, error=None):
@@ -1667,10 +1670,12 @@ def continuation_hint(manifest_path=None, error=None):
         return None
     phase = data.get("phase")
     if phase == "prepared" and data.get("root_shell_up"):
-        return t("[!] the root shell is already up; to continue this install, "
-                 "run: {command}\n    This reuses the existing shell; the "
-                 "one-shot trigger is not run again.",
-                 command=rerun_command("--resume-manifest", path,
+        stage_args = (("--stage", _ACTIVE_STAGE)
+                      if _ACTIVE_STAGE and _ACTIVE_STAGE != "all" else ())
+        return t("[!] the last run recorded that the root shell came up; to "
+                 "continue this install, run: {command}\n    This reuses that "
+                 "shell; the one-shot trigger is not run again.",
+                 command=rerun_command(*stage_args, "--resume-manifest", path,
                                        "--skip-exploit"))
     if phase == "preflight-complete":
         return t("[!] to continue this install, run: {command}\n"
@@ -2396,7 +2401,7 @@ def load_resume_manifest(path):
     try:
         with open(path) as source:
             data = json.load(source)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise Abort(f"cannot read resume manifest {path}: {exc}")
     if data.get("version") != 1:
         raise Abort(f"unsupported resume manifest version in {path}")
@@ -2482,7 +2487,7 @@ def record_root_shell(manifest_path):
         update_resume_fields(manifest_path, root_shell_up=True)
     except (Abort, OSError) as exc:
         log(f"[!] could not record the root shell in {manifest_path} ({exc}); "
-            "continuing without it")
+            "continuing without the marker")
 
 
 def verify_resume_selection(resume, args, profile, rel, images):
@@ -2787,8 +2792,9 @@ def main(argv=None):
                     "--standalone-flash only for a separately validated RAM boot")
     manifest_path = os.path.abspath(
         args.resume_manifest or os.path.join(outdir, "resume.json"))
-    global _ACTIVE_MANIFEST
+    global _ACTIVE_MANIFEST, _ACTIVE_STAGE
     _ACTIVE_MANIFEST = manifest_path
+    _ACTIVE_STAGE = args.stage
     attacker = None
     if not args.dry_run and args.stage != "flash":
         attacker = callback_address(args.host, args.discover, args.attacker)

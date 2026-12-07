@@ -2689,6 +2689,24 @@ def test_install_failure_hint():
         check("after the root shell is up the hint reuses it",
               "--resume-manifest" in rooted and "--skip-exploit" in rooted,
               rooted)
+        import shlex
+        tokens = shlex.split(rooted.splitlines()[0])
+        start = next(i for i, token in enumerate(tokens)
+                     if token.endswith("install.py"))
+        parsed = install.parse_args(tokens[start + 1:])
+        check("the hint's command is one argparse accepts",
+              parsed.resume_manifest == path and parsed.skip_exploit, rooted)
+        install._ACTIVE_STAGE = "preflight"
+        try:
+            staged = hint_at("prepared", root_shell_up=True)
+        finally:
+            install._ACTIVE_STAGE = None
+        check("a one-stage run keeps its stage in the hint",
+              "--stage preflight" in staged and "--skip-exploit" in staged,
+              staged)
+        check("a marker does not change the later pre-flight hint",
+              "--skip-exploit" not in hint_at("preflight-complete",
+                                              root_shell_up=True))
         check("after sysupgrade starts, flash() has said what to do",
               hint_at("flash-started") == "")
     check("no manifest, no hint", install.continuation_hint("/nonexistent/resume.json") is None)
@@ -2728,23 +2746,26 @@ def test_log_sink_failure():
 
 
 def test_root_shell_marker_is_best_effort():
-    print("\n[a manifest that cannot record the root shell does not stop the "
-          "run (#12)]")
+    print("\n[a manifest that cannot record the root shell does not raise (#12)]")
     import install
 
     warnings = []
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "resume.json")
         install._write_resume_data(path, {"version": 1, "phase": "prepared"})
+        broken = os.path.join(tmp, "broken.json")
+        with open(broken, "wb") as output:
+            output.write(b"\xff\xfe")
         with mock.patch.object(install, "log",
                                side_effect=lambda msg: warnings.append(msg)):
             install.record_root_shell(os.path.join(tmp, "gone", "resume.json"))
+            install.record_root_shell(broken)
             with mock.patch.object(install, "_write_resume_data",
                                    side_effect=OSError("disk full")):
                 install.record_root_shell(path)
-    check("a manifest that cannot be written does not raise",
-          len(warnings) == 2, str(warnings))
-    check("the failure is reported and the run carries on",
+    check("a manifest that cannot be read or written does not raise",
+          len(warnings) == 3, str(warnings))
+    check("each failure says the marker was skipped",
           all("could not record the root shell" in msg for msg in warnings),
           str(warnings))
 

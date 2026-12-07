@@ -108,8 +108,8 @@ RU = {
         "[!] чтобы продолжить установку, выполните: {command}\n    Роутер подключится сам; после потери связи это может занять до 30 минут.",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] роутер находится в RAM-установщике; чтобы продолжить, выполните: {command}",
-    "[!] the root shell is already up; to continue this install, run: {command}\n    This reuses the existing shell; the one-shot trigger is not run again.":
-        "[!] root-доступ уже получен; чтобы продолжить установку, выполните: {command}\n    Команда переиспользует существующий root-канал; одноразовый триггер повторно не запускается.",
+    "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
+        "[!] в прошлом запуске root-доступ уже был получен; чтобы продолжить установку, выполните: {command}\n    Команда переиспользует этот root-канал; одноразовый триггер повторно не запускается.",
     "no root shell; the AP may not have come back":
         "root-доступ не получен; возможно, точка доступа не поднялась",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -272,8 +272,8 @@ ZH_CN = {
         "[!] 要继续本次安装，请运行：{command}\n    路由器会自行重新连接；断链后最多可能需要 30 分钟。",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] 路由器当前处于 RAM 安装系统；要继续，请运行：{command}",
-    "[!] the root shell is already up; to continue this install, run: {command}\n    This reuses the existing shell; the one-shot trigger is not run again.":
-        "[!] root shell 已建立；要继续本次安装，请运行：{command}\n    该命令会复用现有 shell；一次性触发器不会再次运行。",
+    "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
+        "[!] 上次运行已记录 root shell 建立；要继续本次安装，请运行：{command}\n    该命令会复用该 shell；一次性触发器不会再次运行。",
     "no root shell; the AP may not have come back":
         "未获得 root shell；AP 可能尚未恢复",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
@@ -436,8 +436,8 @@ PT_BR = {
         "[!] para continuar esta instalação, execute: {command}\n    O roteador se reconecta sozinho; depois de perder o link, isso pode levar até 30 minutos.",
     "[!] the router is in the RAM installer; to continue, run: {command}":
         "[!] o roteador está no instalador em RAM; para continuar, execute: {command}",
-    "[!] the root shell is already up; to continue this install, run: {command}\n    This reuses the existing shell; the one-shot trigger is not run again.":
-        "[!] o shell de root já está ativo; para continuar esta instalação, execute: {command}\n    O comando reutiliza o shell existente; o gatilho de uso único não é acionado de novo.",
+    "[!] the last run recorded that the root shell came up; to continue this install, run: {command}\n    This reuses that shell; the one-shot trigger is not run again.":
+        "[!] a execução anterior registrou que o shell de root subiu; para continuar esta instalação, execute: {command}\n    O comando reutiliza esse shell; o gatilho de uso único não é acionado de novo.",
     "no root shell; the AP may not have come back":
         "sem shell de root; o AP pode não ter voltado",
     "no root shell; the AP may not have come back. If it did, Windows Firewall may be blocking the router's connection back to this computer: allow python.exe inbound on TCP 8000, 4444 and 4445 from the router, or see the Windows section of the README.":
