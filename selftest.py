@@ -222,10 +222,16 @@ def test_resume_manifest_and_flash_guards():
         check("resume records password requirement without plaintext",
               data["root_password_set"] is True
               and "secret-not-persisted" not in open(path).read())
+        check("resume starts without a root-shell marker",
+              data["root_shell_up"] is False)
+        install.record_root_shell(path)
+        check("the root shell is recorded once it is up",
+              install.load_resume_manifest(path)["root_shell_up"] is True)
         advanced = install.update_resume_phase(path, "preflight-complete")
         check("resume phase update is atomic and persistent",
               advanced["phase"] == "preflight-complete"
-              and install.load_resume_manifest(path)["phase"] == "preflight-complete")
+              and install.load_resume_manifest(path)["phase"] == "preflight-complete"
+              and advanced["root_shell_up"] is True)
         install.verify_resume_selection(
             data, args, devices.RD03V2, rel, images)
         check("matching resume selection is accepted", True)
@@ -2665,16 +2671,21 @@ def test_install_failure_hint():
           ch.ChannelError in install.CLEAN_ERRORS)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "resume.json")
-        def hint_at(phase):
-            install._write_resume_data(path, {"version": 1, "phase": phase})
+        def hint_at(phase, **fields):
+            install._write_resume_data(
+                path, {"version": 1, "phase": phase, **fields})
             return install.continuation_hint(path) or ""
         check("after pre-flight the same manifest resumes",
               "--resume-manifest" in hint_at("preflight-complete")
               and "--stage" not in hint_at("preflight-complete"))
         check("after the pivot it goes straight to the flash stage",
               "--stage flash --resume-manifest" in hint_at("pivot-complete"))
-        check("before pre-flight nothing general can be promised",
+        check("before the root shell is up nothing is promised",
               hint_at("prepared") == "")
+        rooted = hint_at("prepared", root_shell_up=True)
+        check("after the root shell is up the hint reuses it",
+              "--resume-manifest" in rooted and "--skip-exploit" in rooted,
+              rooted)
         check("after sysupgrade starts, flash() has said what to do",
               hint_at("flash-started") == "")
     check("no manifest, no hint", install.continuation_hint("/nonexistent/resume.json") is None)
@@ -2711,6 +2722,28 @@ def test_log_sink_failure():
           dropped and Gone.writes == 1
           and sum("transcript can no longer be written" in p for p in printed) == 1,
           str(printed))
+
+
+def test_root_shell_marker_is_best_effort():
+    print("\n[a manifest that cannot record the root shell does not stop the "
+          "run (#12)]")
+    import install
+
+    warnings = []
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "resume.json")
+        install._write_resume_data(path, {"version": 1, "phase": "prepared"})
+        with mock.patch.object(install, "log",
+                               side_effect=lambda msg: warnings.append(msg)):
+            install.record_root_shell(os.path.join(tmp, "gone", "resume.json"))
+            with mock.patch.object(install, "_write_resume_data",
+                                   side_effect=OSError("disk full")):
+                install.record_root_shell(path)
+    check("a manifest that cannot be written does not raise",
+          len(warnings) == 2, str(warnings))
+    check("the failure is reported and the run carries on",
+          all("could not record the root shell" in msg for msg in warnings),
+          str(warnings))
 
 
 def test_boot_env_gate():
@@ -3948,6 +3981,7 @@ def main():
     test_expected_volume()
     test_install_failure_hint()
     test_log_sink_failure()
+    test_root_shell_marker_is_best_effort()
     test_boot_env_gate()
     test_dtbread()
     test_updater()

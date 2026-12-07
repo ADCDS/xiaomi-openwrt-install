@@ -236,8 +236,11 @@ Each real (non-dry) `install.py` or `updater.py` run writes a `resume.json` in
 its output directory; a dry run returns before writing anything, mode `0600` in a mode-`0700` directory on POSIX and inheriting the
 folder's ACLs on Windows. `revert.py`, `restore.py` and `probe.py` write none.
 It records the device profile, release, flavor, transport, exact image hashes,
-configuration archive, callback address, permanent SSID and callback token. The
-JSON never stores the Wi-Fi passphrase; the archive it names does contain it.
+configuration archive, callback address, permanent SSID and callback token. Once
+the root channel is up it also records `root_shell_up: true`, so a failure before
+pre-flight finishes can print a continuation that reuses the shell
+(`--skip-exploit`) instead of spending the one-shot trigger again. The JSON never
+stores the Wi-Fi passphrase; the archive it names does contain it.
 
 ### Manual stages
 
@@ -258,9 +261,10 @@ points straight at the RAM system, or at the installed one for `--verify-only`,
 when discovery would pick the wrong peer — except that `--verify-only` prefers a
 `verify_interface` recorded in the manifest, which overrides it. `--skip-exploit`
 reuses a root channel that is already up and requires the recorded callback
-address. `--outdir` relocates the output directory. The flash stage also refuses
-selection drift. `attach.py` likewise requires the bind address and token from
-the manifest.
+address; the failure hint prints that form once `resume.json` records
+`root_shell_up`. `--outdir` relocates the output directory. The flash stage also
+refuses selection drift. `attach.py` likewise requires the bind address and token
+from the manifest.
 
 New installations and stock-revert RAM images default to the firmware
 repository's latest published full release. `release.resolve` selects its
@@ -487,7 +491,8 @@ refuses unless `rootfs_type` is `tmpfs`; `revert.py` does the pivot for you.
   exits 1 while looking like success.
 - **The trigger is one-shot.** `cap_init` persists `NETMODE=whc_cap`, gating the
   sink until a factory reset. A reset re-arms it and leaves nothing else behind.
-  `attach.py` exists so a driver bug does not cost one.
+  Once the shell is up, `resume.json` records it and the failure hint offers the
+  same reuse; `attach.py` is for a failure before that point.
 - **Discovery identifies before it authenticates.** A reply to a multicast ping
   only proves something is on the link; candidates must answer as dropbear, and
   the host's own default gateway is refused. On a wired install, a gateway

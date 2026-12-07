@@ -1651,9 +1651,10 @@ def continuation_hint(manifest_path=None, error=None):
     """How to carry on after a failure, once there is a way to.
 
     Before pre-flight the one-shot trigger may or may not be spent, so nothing
-    general can be said, and once sysupgrade has started flash() prints the
-    read-only continuation itself. A failure that a rerun would only meet again
-    (`error`, when given) gets no hint either.
+    general can be said -- unless the manifest records that the root shell is
+    already up, which makes the stager reusable. Once sysupgrade has started
+    flash() prints the read-only continuation itself. A failure that a rerun
+    would only meet again (`error`, when given) gets no hint either.
     """
     if isinstance(error, (BootEnvUnreadable, NandUnreadable)):
         return None
@@ -1661,9 +1662,16 @@ def continuation_hint(manifest_path=None, error=None):
     if not path:
         return None
     try:
-        phase = load_resume_manifest(path).get("phase")
+        data = load_resume_manifest(path)
     except Abort:
         return None
+    phase = data.get("phase")
+    if phase == "prepared" and data.get("root_shell_up"):
+        return t("[!] the root shell is already up; to continue this install, "
+                 "run: {command}\n    This reuses the existing shell; the "
+                 "one-shot trigger is not run again.",
+                 command=rerun_command("--resume-manifest", path,
+                                       "--skip-exploit"))
     if phase == "preflight-complete":
         return t("[!] to continue this install, run: {command}\n"
                  "    The router reconnects by itself; after a lost link that can "
@@ -2417,6 +2425,9 @@ def write_resume_manifest(path, args, profile, rel, images, token, cfg_tar):
         # reconnect.  The passphrase stays only in the mode-0600 config archive.
         "wifi_ssid": args.wifi_ssid,
         "root_password_set": bool(args.root_password),
+        # Flipped once the stager's shell answers (record_root_shell), so a
+        # resumed run can reuse it instead of the one-shot trigger.
+        "root_shell_up": False,
     }
     _write_resume_data(path, data)
     return data
@@ -2459,6 +2470,19 @@ def update_resume_phase(path, phase):
 
 def update_resume_fields(path, **fields):
     return update_resume(path, **fields)
+
+
+def record_root_shell(manifest_path):
+    """Record that the stager's root shell is up, for a later failure hint (#12).
+
+    Best effort: the marker only improves a continuation message, so a manifest
+    that can no longer be written must not stop the install.
+    """
+    try:
+        update_resume_fields(manifest_path, root_shell_up=True)
+    except (Abort, OSError) as exc:
+        log(f"[!] could not record the root shell in {manifest_path} ({exc}); "
+            "continuing without it")
 
 
 def verify_resume_selection(resume, args, profile, rel, images):
@@ -2852,6 +2876,8 @@ def main(argv=None):
     if "uid=0" not in out:
         raise Abort(f"channel is not root: {out!r}")
     log(f"[*] root channel up: {out}")
+    # Recorded before anything else can fail, so a later crash can reuse it.
+    record_root_shell(manifest_path)
     if args.settle:
         log(f"[*] letting the AP settle for {args.settle}s")
         time.sleep(args.settle)
