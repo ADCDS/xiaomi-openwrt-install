@@ -157,21 +157,13 @@ def nvram_get(ch, key):
 
 
 ISSUE7 = "https://github.com/ADCDS/xiaomi-openwrt-install/issues/7"
-# The opt-in for a unit whose NAND runs 8-bit ECC (issue #7). Kept explicit
-# until one such unit has installed a release and booted it.
-ECC_OPT_IN = "--allow-untested-8bit-nand"
 NAND_GEOMETRY_QUERY = (
     "for f in ecc_strength oobsize writesize; do "
     "printf '%s %s\\n' \"$f\" \"$(cat /sys/class/mtd/mtd0/$f 2>/dev/null)\"; done")
 
 
 class NandUnreadable(Abort):
-    """The release cannot read this unit's NAND; no rerun or flag changes that."""
-
-
-class NeedsOptIn(Abort):
-    """An untested case the operator has to ask for explicitly; the message
-    says how, so no generic continuation is printed after it."""
+    """The release cannot read this unit's NAND; rerunning cannot change that."""
 
 
 def nand_geometry(run):
@@ -212,18 +204,17 @@ def _nand_8bit_unit(geometry):
             "with 8-bit ECC" if oob else "stock runs this unit's NAND with 8-bit ECC")
 
 
-def require_installable_nand(geometry, rel, images, allow_8bit, facts):
-    """Pre-flight: refuse a unit whose NAND stock runs with 8-bit ECC, unless
-    the release reads it and the operator opted in (issue #7).
+def require_installable_nand(geometry, rel, images, facts):
+    """Pre-flight: refuse a unit whose NAND stock runs with 8-bit ECC unless
+    the release reads it with 8-bit too (issue #7).
 
     Stock writes such a unit's whole flash with 8-bit codewords. A release
     whose device tree forces 4-bit gets an uncorrectable error on every
     written page, and the kernel it installs is in a layout the unit's own
-    bootloader cannot read; no flag lets that through. A release that leaves
-    the strength to the driver follows the chip, but no 8-bit unit has
-    installed one yet, so that takes ECC_OPT_IN. The flash_type checked above
-    does not show any of this. When stock reports nothing, the flash stage
-    decides from the RAM system's own reading.
+    bootloader cannot read. A release that leaves the strength to the driver
+    follows the chip. The flash_type checked above does not show any of this.
+    When stock reports nothing, the flash stage decides from the RAM system's
+    own reading.
     """
     facts["nand_ecc_strength"] = geometry.get("ecc_strength")
     facts["nand_oobsize"] = geometry.get("oobsize")
@@ -249,44 +240,13 @@ def require_installable_nand(geometry, rel, images, allow_8bit, facts):
         raise NandUnreadable(
             f"{_nand_8bit_unit(geometry)}. {tag}'s device tree forces "
             f"{forced}-bit ECC, so it cannot read this unit's flash, and the "
-            f"system it installs would not boot. {ECC_OPT_IN} does not change "
-            "that: this unit needs a release whose ECC follows the chip "
-            f"(v2.1.4 or later). Nothing has been written to the firmware "
-            f"slots. See {ISSUE7}")
-    if not allow_8bit:
-        raise NeedsOptIn(
-            f"{_nand_8bit_unit(geometry)}. {tag} follows the chip and should "
-            "run it with 8-bit too, but no unit like this has installed a "
-            "release yet. If its bootloader cannot read what OpenWrt writes, "
-            "the router will not boot, and only Xiaomi's TFTP recovery or a "
-            f"UART adapter brings it back. To go ahead anyway, pass "
-            f"{ECC_OPT_IN}. Nothing has been written to the firmware slots. "
-            f"See {ISSUE7}")
-    log(f"[1] NAND ECC: 8-bit unit, and {tag} follows the chip. Going ahead "
-        f"because of {ECC_OPT_IN}: no unit like this has installed a release "
-        "before.")
+            "system it installs would not boot: this unit needs a release "
+            "whose ECC follows the chip (v2.1.4 or later). Nothing has been "
+            f"written to the firmware slots. See {ISSUE7}")
+    log(f"[1] NAND ECC: 8-bit unit, and {tag} follows the chip")
 
 
-def opt_in_continuation(manifest_path, stage="all"):
-    """How to continue a run that stopped in pre-flight for want of ECC_OPT_IN.
-
-    The trigger is one-shot and pre-flight runs over the root shell it gave,
-    so a new run would need a factory reset first; resuming this one with
-    --skip-exploit reuses that shell (the manifest records its callback).
-    """
-    stage_args = ("--stage", stage) if stage and stage != "all" else ()
-    return rerun_command("--resume-manifest", manifest_path, *stage_args,
-                         "--skip-exploit", ECC_OPT_IN)
-
-
-def remember_opt_in(resume, manifest_path, allow_8bit):
-    """Keep an opt-in given on a resumed run, so a later stage keeps it too."""
-    if resume and allow_8bit and not resume.get("allow_untested_8bit_nand"):
-        return update_resume_fields(manifest_path, allow_untested_8bit_nand=True)
-    return resume
-
-
-def require_flashable_nand(geometry, rel, images, allow_8bit, manifest_path=None):
+def require_flashable_nand(geometry, rel, images):
     """Flash stage: the same rule, read from the RAM system, which is the
     release's own kernel, plus the device tree of the image sysupgrade is about
     to write (a separately booted RAM system may come from another release).
@@ -309,8 +269,8 @@ def require_flashable_nand(geometry, rel, images, allow_8bit, manifest_path=None
             "sysupgrade would write a layout its bootloader cannot read. "
             "Refusing before sysupgrade. Write nothing from this RAM system. "
             "If it was reached from stock, power-cycling it should return the "
-            "router to stock after about six boots (never observed on "
-            "hardware); then start a new run with a release whose ECC follows "
+            "router to stock after about six boots (as it did on the unit in "
+            "issue #7); then start a new run with a release whose ECC follows "
             f"the chip (v2.1.4 or later). See {ISSUE7}")
     try:
         if "sysupgrade" not in images:
@@ -328,29 +288,11 @@ def require_flashable_nand(geometry, rel, images, allow_8bit, manifest_path=None
             f"{forced}-bit ECC: its bootloader could not read the kernel it "
             "installs. Refusing before sysupgrade; flash a release whose ECC "
             f"follows the chip (v2.1.4 or later). See {ISSUE7}")
-    if not allow_8bit:
-        try:
-            resumable = (manifest_path and
-                         load_resume_manifest(manifest_path).get("phase")
-                         == "pivot-complete")
-        except Abort:
-            resumable = False
-        how = (rerun_command("--stage", "flash", "--resume-manifest",
-                             manifest_path, ECC_OPT_IN)
-               if resumable else f"run the same command again with {ECC_OPT_IN}")
-        raise NeedsOptIn(
-            f"{_nand_8bit_unit(geometry)}, and the RAM system runs it with "
-            "8-bit, as stock does. No unit like this has installed a release "
-            "yet: if its bootloader cannot read what sysupgrade writes, the "
-            "router will not boot, and only Xiaomi's TFTP recovery or a UART "
-            "adapter brings it back. Nothing has been written by this stage. "
-            f"To go ahead anyway: {how}")
-    log(f"[3] NAND ECC: 8-bit unit, the RAM system runs 8-bit; going ahead "
-        f"because of {ECC_OPT_IN}")
+    log("[3] NAND ECC: 8-bit unit; the RAM system runs 8-bit, and the image "
+        "sysupgrade writes follows the chip")
 
 
-def preflight(ch, rel, images, assume_yes, profile, destdir=None,
-              allow_8bit_nand=False):
+def preflight(ch, rel, images, assume_yes, profile, destdir=None):
     """Everything that must be true before a single byte is written."""
     facts = {}
     log(t("\n=== stage 1: pre-flight (nothing is written) ==="))
@@ -387,8 +329,7 @@ def preflight(ch, rel, images, assume_yes, profile, destdir=None,
     log(f"[1] NAND gate: {'PASS' if ok else 'REFUSE'} -- {why}")
     if not ok:
         raise Abort(why)
-    require_installable_nand(stock_nand_geometry(ch), rel, images,
-                             allow_8bit_nand, facts)
+    require_installable_nand(stock_nand_geometry(ch), rel, images, facts)
 
     # Partition map and which slot we are running from.
     rc, mtdtext = ch.run("cat /proc/mtd", quiet=True)
@@ -1714,7 +1655,7 @@ def continuation_hint(manifest_path=None, error=None):
     read-only continuation itself. A failure that a rerun would only meet again
     (`error`, when given) gets no hint either.
     """
-    if isinstance(error, (BootEnvUnreadable, NandUnreadable, NeedsOptIn)):
+    if isinstance(error, (BootEnvUnreadable, NandUnreadable)):
         return None
     path = manifest_path or _ACTIVE_MANIFEST
     if not path:
@@ -1889,10 +1830,9 @@ def flash(host, rel, images, assume_yes, profile, image_cache, cfg_tar=None,
           manifest_path=None, transport="wired", verify_interface=None,
           permanent_wifi_ssid=None, verify_fallback=None,
           verify_transport=None, router_iface=None, expected_revision="",
-          allow_8bit_nand=False, verify_host=None, verify_host_iface=None):
+          verify_host=None, verify_host_iface=None):
     """router_iface: the router-facing interface on a wired install, where the
     RAM system's own DHCP makes it this host's gateway (gateway_conflict).
-    allow_8bit_nand: the operator's ECC_OPT_IN (see require_flashable_nand).
     verify_host: verify the permanent system at this address instead of
     rediscovering it (updater.py under key auth: known_hosts vouches for that
     address, not for whatever link-local discovery finds), reached through
@@ -1953,7 +1893,7 @@ def flash(host, rel, images, assume_yes, profile, image_cache, cfg_tar=None,
 
     require_flashable_nand(
         nand_geometry(lambda cmd: ram_ssh(host, cmd, check=False)),
-        rel, images, allow_8bit_nand, manifest_path)
+        rel, images)
     raw_ft = openwrt_flash_type(lambda cmd: ram_ssh(host, cmd, check=False))
     # A manifest from before this was recorded, or from updater.py, which has
     # no stock pre-flight, has none to compare with.
@@ -2121,12 +2061,6 @@ def parse_args(argv=None):
     ap.add_argument("--resume-manifest", default=None, help=hidden)
     ap.add_argument("--standalone-flash", action="store_true", help=hidden)
     ap.add_argument("--recover-stale-lock", action="store_true", help=hidden)
-    ap.add_argument(
-        ECC_OPT_IN, dest="allow_untested_8bit_nand", action="store_true",
-        help="go ahead on a unit whose NAND stock runs with 8-bit ECC (a "
-             "128-byte spare area). No such unit has installed a release yet: "
-             "if its bootloader cannot read what OpenWrt writes, it will not "
-             "boot and needs TFTP or UART recovery (issue #7)")
     ap.add_argument("--config-tar", default=None, help=hidden)
     args = ap.parse_args(argv)
 
@@ -2483,7 +2417,6 @@ def write_resume_manifest(path, args, profile, rel, images, token, cfg_tar):
         # reconnect.  The passphrase stays only in the mode-0600 config archive.
         "wifi_ssid": args.wifi_ssid,
         "root_password_set": bool(args.root_password),
-        "allow_untested_8bit_nand": bool(getattr(args, "allow_untested_8bit_nand", False)),
     }
     _write_resume_data(path, data)
     return data
@@ -2634,8 +2567,6 @@ def main(argv=None):
         args.verify_interface = (args.verify_interface
                                  or resume.get("verify_interface"))
         args.wifi_ssid = resume.get("wifi_ssid") or args.wifi_ssid
-        args.allow_untested_8bit_nand = (args.allow_untested_8bit_nand
-                                         or bool(resume.get("allow_untested_8bit_nand")))
         args.configure = False
     profile = devices.get_profile(args.device)
     args.host = args.host or profile.stock_host
@@ -2834,8 +2765,6 @@ def main(argv=None):
         args.resume_manifest or os.path.join(outdir, "resume.json"))
     global _ACTIVE_MANIFEST
     _ACTIVE_MANIFEST = manifest_path
-    if not args.dry_run:
-        resume = remember_opt_in(resume, manifest_path, args.allow_untested_8bit_nand)
     attacker = None
     if not args.dry_run and args.stage != "flash":
         attacker = callback_address(args.host, args.discover, args.attacker)
@@ -2873,8 +2802,7 @@ def main(argv=None):
               cfg_tar, manifest_path, args.transport, args.verify_interface,
               args.wifi_ssid, verify_fallback, verify_transport,
               router_iface=(args.discover if args.transport == "wired"
-                            else None),
-              allow_8bit_nand=args.allow_untested_8bit_nand)
+                            else None))
         return 0
 
     if not attacker:
@@ -2929,14 +2857,7 @@ def main(argv=None):
         time.sleep(args.settle)
         ch.run("echo settled", quiet=True)
 
-    try:
-        facts = preflight(ch, rel, images, args.yes, profile, args.images,
-                          allow_8bit_nand=args.allow_untested_8bit_nand)
-    except NeedsOptIn as exc:
-        raise NeedsOptIn(
-            f"{exc}\n    Continue this run, which reuses its root shell (a new "
-            "run would need a factory reset first):\n    "
-            + opt_in_continuation(manifest_path, args.stage)) from exc
+    facts = preflight(ch, rel, images, args.yes, profile, args.images)
     with open(f"{outdir}/preflight.json", "w") as fh:
         json.dump(facts, fh, indent=2, default=str)
     # flash_type goes into the manifest so that the flash stage, perhaps in a
@@ -2979,8 +2900,7 @@ def main(argv=None):
               args.wifi_ssid, verify_fallback, verify_transport,
               router_iface=(args.discover if args.transport == "wired"
                             else None),
-              expected_revision=release.revision(rel, args.images),
-              allow_8bit_nand=args.allow_untested_8bit_nand)
+              expected_revision=release.revision(rel, args.images))
     else:
         log(t("\n[+] pivot done. When the RAM system is reachable, run:"))
         log("    " + rerun_command(args.image, "--stage", "flash",

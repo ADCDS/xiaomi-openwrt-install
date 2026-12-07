@@ -213,14 +213,6 @@ def test_resume_manifest_and_flash_guards():
         data = install.write_resume_manifest(
             path, args, devices.RD03V2, rel, images, "token", None)
         check("resume manifest is private", (os.stat(path).st_mode & 0o777) == 0o600)
-        check("the 8-bit NAND opt-in is off unless asked for",
-              data["allow_untested_8bit_nand"] is False)
-        opted = install.parse_args(["nss", "--transport", "wired", install.ECC_OPT_IN])
-        opted.images, opted.discover, opted.root_password = root, "eth0", None
-        check("the 8-bit NAND opt-in is recorded for a resumed flash stage",
-              install.write_resume_manifest(
-                  os.path.join(root, "opted.json"), opted, devices.RD03V2, rel,
-                  images, "token", None)["allow_untested_8bit_nand"] is True)
         check("resume manifest records the prepared phase",
               data["phase"] == "prepared")
         check("latest selection records a concrete release and image hashes",
@@ -1458,13 +1450,12 @@ def _fake_images(size=14680064):
     return {"initramfs_ubi": {"name": "initramfs-factory.ubi", "path": p}}, d
 
 
-def _preflight(shell, rel=None, images=None, profile=None, allow_8bit=False):
+def _preflight(shell, rel=None, images=None, profile=None):
     import install
     imgs, d = (images, None) if images else _fake_images()
     try:
         return install.preflight(shell, rel or _fake_release(), imgs, True,
-                                 profile or devices.RD03V2,
-                                 allow_8bit_nand=allow_8bit), None
+                                 profile or devices.RD03V2), None
     except Exception as e:                                       # noqa: BLE001
         return None, e
     finally:
@@ -1507,31 +1498,25 @@ def test_installer_preflight():
         check("a 4-bit unit passes with a release that forces 4-bit",
               err is None and facts["nand_ecc_strength"] == 4
               and facts["nand_oobsize"] == 64, str(err)[:80])
-        _f, err = _preflight(_ReplayShell(nand=eight), images=imgs4, allow_8bit=True)
-        check("issue #7: an 8-bit unit is refused with a 4-bit release, opt-in or not",
+        _f, err = _preflight(_ReplayShell(nand=eight), images=imgs4)
+        check("issue #7: an 8-bit unit is refused with a 4-bit release",
               isinstance(err, install.NandUnreadable)
-              and "forces 4-bit" in str(err) and install.ECC_OPT_IN in str(err)
+              and "forces 4-bit" in str(err)
               and install.continuation_hint(error=err) is None, str(err)[:90])
-        _f, err = _preflight(_ReplayShell(nand=eight), images=imgs_chip)
-        check("an 8-bit unit needs the opt-in with a release that follows the chip",
-              isinstance(err, install.NeedsOptIn) and install.ECC_OPT_IN in str(err)
-              and "TFTP" in str(err) and "run the installer again" not in str(err),
-              str(err)[:90])
-        facts, err = _preflight(_ReplayShell(nand=eight), images=imgs_chip,
-                                allow_8bit=True)
-        check("with the opt-in, an 8-bit unit goes ahead on a chip-following release",
+        facts, err = _preflight(_ReplayShell(nand=eight), images=imgs_chip)
+        check("an 8-bit unit goes ahead on a release that follows the chip",
               err is None and facts["release_nand_ecc"] is None, str(err)[:90])
-        _f, err = _preflight(_ReplayShell(nand={"oobsize": 128}), images=imgs_chip)
+        _f, err = _preflight(_ReplayShell(nand={"oobsize": 128}), images=imgs4)
         check("a 128-byte spare area alone marks an 8-bit unit",
-              isinstance(err, install.NeedsOptIn), str(err)[:90])
+              isinstance(err, install.NandUnreadable), str(err)[:90])
         mixed = _ecc_images(os.path.join(d, "f4"), None, 4)
-        _f, err = _preflight(_ReplayShell(nand=eight), images=mixed, allow_8bit=True)
+        _f, err = _preflight(_ReplayShell(nand=eight), images=mixed)
         check("a release whose RAM image and installed kernel disagree is refused",
               isinstance(err, install.NandUnreadable) and "disagree" in str(err),
               str(err)[:90])
         garbled = dict(imgs_chip)
         garbled["initramfs_itb"] = {"name": "x.itb", "path": imgs_chip["initramfs_ubi"]["path"]}
-        _f, err = _preflight(_ReplayShell(nand=eight), images=garbled, allow_8bit=True)
+        _f, err = _preflight(_ReplayShell(nand=eight), images=garbled)
         check("an 8-bit unit is refused when the release's device tree can't be read",
               isinstance(err, install.NandUnreadable) and "cannot be read" in str(err),
               str(err)[:90])
@@ -2803,7 +2788,7 @@ def test_boot_env_gate():
     check("a manifest without flash_type is not held against the run",
           msg == "gate reached", msg[:90])
 
-    def flash_nand(sysfs, allow=False, images=None, phase="pivot-complete"):
+    def flash_nand(sysfs, images=None):
         def fake_ssh(_host, cmd, timeout=120, check=True, passwords=None):
             if "board_name" in cmd:
                 return 0, devices.RD03V2.openwrt_board
@@ -2818,7 +2803,7 @@ def test_boot_env_gate():
             return 0, ""
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "resume.json")
-            install._write_resume_data(path, {"version": 1, "phase": phase})
+            install._write_resume_data(path, {"version": 1, "phase": "pivot-complete"})
             with mock.patch.object(install, "wait_for_openwrt", return_value=True), \
                     mock.patch.object(install, "ssh", side_effect=fake_ssh), \
                     mock.patch.object(install, "neighbour_mac", return_value=None), \
@@ -2828,8 +2813,7 @@ def test_boot_env_gate():
                     install.flash("h", _fake_release("v2.1.3"), images or {}, True,
                                   devices.RD03V2,
                                   "images", manifest_path=path, transport="wired",
-                                  verify_interface="eth0", router_iface="eth0",
-                                  allow_8bit_nand=allow)
+                                  verify_interface="eth0", router_iface="eth0")
                     return None
                 except install.Abort as e:
                     return e
@@ -2837,36 +2821,26 @@ def test_boot_env_gate():
     ram8 = "ecc_strength 8\noobsize 128\nwritesize 2048\n"
     with tempfile.TemporaryDirectory() as d:
         chip = _ecc_images(d, None)
-        e = flash_nand("ecc_strength 4\noobsize 128\nwritesize 2048\n", allow=True,
-                       images=chip)
-        check("flash stage: an 8-bit unit read with 4-bit is refused, opt-in or not",
+        e = flash_nand("ecc_strength 4\noobsize 128\nwritesize 2048\n", images=chip)
+        check("flash stage: an 8-bit unit read with 4-bit is refused",
               isinstance(e, install.NandUnreadable) and "4-bit" in str(e)
               and "power-cycling" in str(e)
               and install.continuation_hint(error=e) is None, str(e)[:90])
         e = flash_nand(ram8, images=chip)
-        check("flash stage: an 8-bit unit read with 8-bit still needs the opt-in",
-              isinstance(e, install.NeedsOptIn)
-              and "--stage flash --resume-manifest" in str(e)
-              and install.ECC_OPT_IN in str(e), str(e)[:90])
-        e = flash_nand(ram8, images=chip, phase="prepared")
-        check("flash stage: a standalone flash is told to rerun, not to resume",
-              isinstance(e, install.NeedsOptIn) and "--resume-manifest" not in str(e)
-              and "run the same command again" in str(e), str(e)[:90])
-        e = flash_nand(ram8, allow=True, images=chip)
-        check("flash stage: with the opt-in it goes on to the NAND gate",
+        check("flash stage: an 8-bit unit read with 8-bit goes on to the NAND gate",
               str(e) == "gate reached", str(e)[:90])
         forcing = os.path.join(d, "f4")
         os.mkdir(forcing)
-        e = flash_nand(ram8, allow=True, images=_ecc_images(forcing, None, 4))
+        e = flash_nand(ram8, images=_ecc_images(forcing, None, 4))
         check("flash stage: a sysupgrade image forcing 4-bit is refused on an 8-bit "
               "unit even under an 8-bit RAM system",
               isinstance(e, install.NandUnreadable) and "forces 4-bit" in str(e),
               str(e)[:90])
-        e = flash_nand(ram8, allow=True, images={})
+        e = flash_nand(ram8, images={})
         check("flash stage: no sysupgrade image to check fails closed on an 8-bit unit",
               isinstance(e, install.NandUnreadable), str(e)[:90])
     e = flash_nand(NAND_4BIT)
-    check("flash stage: a 4-bit unit goes on without any opt-in or image check",
+    check("flash stage: a 4-bit unit goes on without any image check",
           str(e) == "gate reached", str(e)[:90])
     e = flash_nand("ecc_strength \noobsize \nwritesize \n")
     check("flash stage: unreadable NAND geometry fails closed before sysupgrade",
@@ -2876,24 +2850,6 @@ def test_boot_env_gate():
     check("flash stage: a partial NAND reading fails closed too",
           isinstance(e, install.Abort) and "could not read the NAND" in str(e),
           str(e)[:90])
-
-    # A run that stops in pre-flight for want of the opt-in continues itself.
-    cont = install.opt_in_continuation("/x/resume.json")
-    check("pre-flight opt-in refusal: the continuation reuses the run's shell",
-          "--resume-manifest /x/resume.json" in cont and "--skip-exploit" in cont
-          and install.ECC_OPT_IN in cont and "--stage" not in cont, cont)
-    cont = install.opt_in_continuation("/x/resume.json", "preflight")
-    check("a pre-flight-only run is continued as a pre-flight-only run",
-          "--stage preflight" in cont and "--skip-exploit" in cont, cont)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "resume.json")
-        install._write_resume_data(path, {"version": 1, "phase": "pivot-complete"})
-        kept = install.remember_opt_in(install.load_resume_manifest(path), path, True)
-        check("an opt-in given on a resumed run is kept for later stages",
-              kept["allow_untested_8bit_nand"] is True
-              and install.load_resume_manifest(path)["allow_untested_8bit_nand"] is True)
-        check("no opt-in, nothing written",
-              install.remember_opt_in({"phase": "x"}, path, False) == {"phase": "x"})
 
     def revert_ssh(_host, cmd, timeout=120, check=True, passwords=None):
         if "fw_printenv" in cmd:
