@@ -46,7 +46,11 @@ RD03V2 = DeviceProfile(
     display_name="Xiaomi AX3000T (RD03v2)",
     stock_hardware=("RD03v2",),
     stock_model="xiaomi.router.rd03v2",
-    tested_stock_roms=("2.0.28", "2.0.12"),
+    # 2.0.31 ships on current units but has no published image yet, so it is
+    # accepted for install on three independent reports (issue #11, one with a
+    # full log) rather than on a bench run of ours. 2.0.28 and 2.0.12 were
+    # installed from and restored to on hardware.
+    tested_stock_roms=("2.0.31", "2.0.28", "2.0.12"),
     nvram_model="RD03v2",
     openwrt_board="xiaomi,mi-router-ax3000t-v2",
     stock_host="192.168.31.1",

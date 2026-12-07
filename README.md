@@ -16,7 +16,10 @@ permanent image.
 
 The Xiaomi AX3000T **RD03v2** (Qualcomm IPQ5018) is the only supported model.
 Installation and restoration were tested with stock firmware **2.0.28** and
-**2.0.12**. See the [device profile](devices.py).
+**2.0.12**. **2.0.31** is accepted for install on three independent reports
+([issue #11](https://github.com/ADCDS/xiaomi-openwrt-install/issues/11)); its
+stock image is not published yet, so restoration still uses 2.0.28. See the
+[device profile](devices.py).
 
 ## Before starting
 

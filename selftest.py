@@ -73,6 +73,9 @@ def test_profiles():
     check("second validated stock ROM accepted",
           devices.stock_identity_error(
               profile, {**good, "romversion": "2.0.12"}) is None)
+    check("issue #11: stock 2.0.31 is accepted for install",
+          devices.stock_identity_error(
+              profile, {**good, "romversion": "2.0.31"}) is None)
     check("wrong hardware rejected",
           "does not match" in devices.stock_identity_error(
               profile, {**good, "hardware": "RD23"}))

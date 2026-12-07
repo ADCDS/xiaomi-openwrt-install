@@ -49,6 +49,7 @@ The Windows port is by [alexsys87](https://github.com/alexsys87/xiaomi-openwrt-i
 | Update through the RAM installer from Linux over Ethernet, restoring a saved configuration | Updated to v2.1.2 with `--config-backup` on 2026-11-07. Every write stage completed. The restored configuration disables password login, so the final login was verified with an SSH key. |
 | Updates from Windows, or RAM-installer updates that retain password login | Automated tests only. |
 | Wi-Fi installation and return to stock with the current code | Automated tests only. The older Wi-Fi installation is listed above. |
+| Install from stock 2.0.31 | Three user reports ([issue #11](https://github.com/ADCDS/xiaomi-openwrt-install/issues/11)), one with a full log; not run on our bench. |
 
 Keep a Linux machine or a UART adapter within reach, and please report how it went.
 
@@ -106,6 +107,13 @@ to revert:
 |---|---|---|
 | 2.0.28 (hardware-tested) | [`miwifi_rd03v2_firmware_31bf9_2.0.28.bin`](https://cdn.cnbj1.fds.api.mi-img.com/xiaoqiang/rom/rd03v2/miwifi_rd03v2_firmware_31bf9_2.0.28.bin) | `3138342e564c7d7482fde4a90e1778830180f0eac15e1de5f3ad269f9ba9940f` |
 | 2.0.12 (hardware-tested) | [`miwifi_rd03v2_firmware_69eec_2.0.12.bin`](https://cdn.cnbj1.fds.api.mi-img.com/xiaoqiang/rom/rd03v2/miwifi_rd03v2_firmware_69eec_2.0.12.bin) | `be7af0e551d440a96757fe885dd775580fd8362addefb594b114f218ccc786c3` |
+
+2.0.31 is accepted for install but has no published image: Xiaomi's OTA index
+returns 2.0.28 as the current release and the download page still serves 2.0.12.
+Three users installed from 2.0.31 ([issue
+#11](https://github.com/ADCDS/xiaomi-openwrt-install/issues/11)), one with a
+full log, and one returned to 2.0.28 with MIWIFIRepairTool afterwards. Until
+Xiaomi publishes it, restoration from a 2.0.31 unit uses 2.0.28.
 
 These are Xiaomi-signed images served from Xiaomi's CDN. In normal use,
 `restore.py` and `revert.py` refuse any image whose full hash is not approved
