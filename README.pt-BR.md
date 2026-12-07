@@ -97,8 +97,9 @@ py -3 install.py --transport wifi --dry-run
 ## 3. Reset e conexão
 
 1. Faça o reset de hardware com o botão Reset.
-2. Conecte-se à porta **LAN** (não à WAN) por cabo, ou a uma rede Wi-Fi de fábrica
-   aberta no formato `minet_rd03_XXXX`.
+2. Conecte-se por cabo a qualquer porta, **menos a mais à esquerda**, ao lado da
+   entrada de energia (no OpenWrt ela se chama WAN; as outras são LAN2, LAN3 e
+   LAN4), ou a uma rede Wi-Fi de fábrica aberta no formato `minet_rd03_XXXX`.
 3. **Não conclua o assistente de configuração da Xiaomi**, nem no navegador nem no
    Mi Home. A página que abrir sozinha pode ser fechada.
 4. Desative a VPN e conexões desnecessárias. Na instalação por Wi-Fi, desconecte o

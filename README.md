@@ -35,6 +35,10 @@ Factory-reset the router and leave it at Xiaomi's setup wizard. **Do not finish
 the web wizard.** Connect the computer to a LAN port or to the router's open
 factory Wi-Fi network. Keep the router on stable power.
 
+Looking at the ports, OpenWrt names them WAN, LAN2, LAN3 and LAN4 from left
+to right; WAN is the one next to the power input. For a wired install use LAN2,
+LAN3 or LAN4: once OpenWrt boots, it does not answer the installer on WAN.
+
 Use an isolated link. If using factory Wi-Fi, ensure no other client is joined.
 The temporary root callback uses a per-run token and peer checks, while the
 stock firmware cannot provide an authenticated encrypted channel for this

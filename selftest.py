@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import http.server
 import io
+import itertools
 import json
 import os
 import shutil
@@ -2710,6 +2711,49 @@ def test_install_failure_hint():
         check("after sysupgrade starts, flash() has said what to do",
               hint_at("flash-started") == "")
     check("no manifest, no hint", install.continuation_hint("/nonexistent/resume.json") is None)
+
+    lost = install.RouterNotFound("nothing appeared on Ethernet within 420s")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "resume.json")
+        def hint_for(transport, error):
+            install._write_resume_data(path, {"version": 1, "phase": "pivot-complete",
+                                              "transport": transport})
+            return install.continuation_hint(path, error=error) or ""
+        wired = hint_for("wired", lost)
+        check("a wired install that lost the RAM system asks about the WAN port",
+              "WAN, the leftmost port" in wired and "LAN2, LAN3, LAN4" in wired
+              and "--stage flash --resume-manifest" in wired
+              and wired.index("--stage flash") < wired.index("WAN,"), wired)
+        check("over Wi-Fi the cable is not the suspect",
+              "LAN2" not in hint_for("wifi", lost))
+        check("another failure after the pivot does not blame the cable",
+              "LAN2" not in hint_for("wired", install.Abort("board_name is 'x'")))
+    # Both places that give up on the RAM system raise what the hint keys on.
+    clock = itertools.chain([0, 0], itertools.repeat(10_000))
+    with mock.patch.object(install, "discover_linklocal",
+                           side_effect=install.Abort("no neighbours")), \
+            mock.patch.object(install.time, "time", side_effect=lambda: next(clock)), \
+            mock.patch.object(install.time, "sleep"), \
+            mock.patch("builtins.print"):
+        try:
+            install.wait_and_discover("eth0")
+            lost = None
+        except install.Abort as e:
+            lost = e
+    check("rediscovery that finds nothing raises RouterNotFound",
+          isinstance(lost, install.RouterNotFound) and "no neighbours" in str(lost),
+          repr(lost))
+    with mock.patch.object(install, "wait_for_openwrt", return_value=False), \
+            mock.patch("builtins.print"):
+        try:
+            install.flash("h", _fake_release("v2.1.4"), {}, True, devices.RD03V2,
+                          "images", transport="wired", verify_interface="eth0",
+                          router_iface="eth0")
+            lost = None
+        except install.Abort as e:
+            lost = e
+    check("a RAM system that never answers ssh raises RouterNotFound",
+          isinstance(lost, install.RouterNotFound), repr(lost))
 
 
 def test_log_sink_failure():

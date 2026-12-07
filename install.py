@@ -126,6 +126,11 @@ class Abort(Exception):
     pass
 
 
+class RouterNotFound(Abort):
+    """The rebooted router never answered where it was looked for. On a
+    wired install the usual cause is the cable, so the hint asks about it."""
+
+
 def confirm(question, assume_yes):
     if assume_yes:
         log(t("[?] {question} -- assumed yes (--yes)", question=question))
@@ -1391,8 +1396,8 @@ def wait_and_discover(iface, deadline_s=420, fallback=None,
                 linklocal_note = note
             time.sleep(5)
     reasons = "; ".join(n for n in (fallback_note, linklocal_note) if n)
-    raise Abort(f"nothing appeared on {iface} within {deadline_s}s"
-                + (f" -- last: {reasons}" if reasons else ""))
+    raise RouterNotFound(f"nothing appeared on {iface} within {deadline_s}s"
+                         + (f" -- last: {reasons}" if reasons else ""))
 
 
 def flash_stage_host(args, profile, explicit_host):
@@ -1683,9 +1688,23 @@ def continuation_hint(manifest_path=None, error=None):
                  "take up to 30 minutes.",
                  command=rerun_command("--resume-manifest", path))
     if phase == "pivot-complete":
-        return t("[!] the router is in the RAM installer; to continue, run: {command}",
+        hint = t("[!] the router is in the RAM installer; to continue, run: {command}",
                  command=rerun_command("--stage", "flash", "--resume-manifest", path))
+        port = wan_port_hint(data, error)
+        return f"{hint}\n{port}" if port else hint
     return None
+
+
+def wan_port_hint(manifest, error):
+    """Ask about the cable when a wired install lost the RAM system. OpenWrt
+    treats WAN, the leftmost port, as an uplink: it serves no DHCP there and
+    its firewall rejects SSH, so a cable left in it never finds the RAM system,
+    although stock answered on it."""
+    if not isinstance(error, RouterNotFound) or manifest.get("transport") != "wired":
+        return None
+    return t("[!] wired install: is the cable in WAN, the leftmost port next to "
+             "the power input? OpenWrt does not answer there. Move it to one of "
+             "the other three ports (LAN2, LAN3, LAN4), then run the command above.")
 
 
 def verification_command(manifest_path, interface=None, host=None):
@@ -1869,7 +1888,7 @@ def flash(host, rel, images, assume_yes, profile, image_cache, cfg_tar=None,
                     "sysupgrade can be launched")
     if not wait_for_openwrt(host, router_iface=router_iface,
                             passwords=RAM_PASSWORDS):
-        raise Abort(
+        raise RouterNotFound(
             f"nothing answering ssh on {host}. If the release initramfs does "
             "not bring the radios up, this needs a LAN cable -- see the note "
             "in the README about the installer Wi-Fi build.")
