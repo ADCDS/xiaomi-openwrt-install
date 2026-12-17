@@ -345,5 +345,60 @@ class OptionTests(unittest.TestCase):
         self.assertIsNone(install.KEY_AUTH)
 
 
+class SshTimeoutTests(KeyAuthCase):
+    """A password-mode ssh timeout must come back as a status, not escape."""
+
+    def test_ssh_timeout_returns_nonzero_when_check_is_false(self):
+        install.KEY_AUTH = None
+        with patch.object(hostnet, "is_windows", return_value=False), \
+             patch.object(install.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired("ssh", 10)):
+            rc, out = install.ssh("192.168.1.1", "true", timeout=10, check=False,
+                                  passwords=install.RAM_PASSWORDS)
+        self.assertEqual(rc, 124)
+        self.assertIn("timed out", out)
+
+    def test_ssh_timeout_raises_abort_when_check_is_true(self):
+        install.KEY_AUTH = None
+        with patch.object(hostnet, "is_windows", return_value=False), \
+             patch.object(install.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired("ssh", 10)):
+            with self.assertRaises(install.Abort) as caught:
+                install.ssh("192.168.1.1", "true", timeout=10,
+                            passwords=install.RAM_PASSWORDS)
+        self.assertIn("timed out", str(caught.exception))
+
+    def test_ack_timeout_keeps_the_verification_only_hint(self):
+        install.KEY_AUTH = None
+
+        def run(cmd, **kw):
+            cmd = " ".join(cmd) if isinstance(cmd, (list, tuple)) else cmd
+            if "touch /tmp/xiaomi-sysupgrade.ack" in cmd:
+                raise subprocess.TimeoutExpired("ssh", 10)
+            if "busy=" in cmd:
+                return done(0, "probe=pgrep busy=none")
+            if "start-stop-daemon" in cmd:
+                return done(0, "rc=0 status=started")
+            return done(0, "")
+
+        def run_ssh(host, cmd, **kw):
+            return install.ssh(host, cmd, passwords=install.RAM_PASSWORDS, **kw)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = os.path.join(tmp, "resume.json")
+            with open(manifest, "w") as fh:
+                fh.write('{"version": 1}')
+            with patch.object(hostnet, "is_windows", return_value=False), \
+                 patch.object(install.subprocess, "run", side_effect=run), \
+                 patch.object(install, "log"):
+                with self.assertRaises(install.Abort) as caught:
+                    install.launch_sysupgrade("192.168.1.1", "", manifest, "eth0",
+                                              run_ssh, lambda *a, **k: None,
+                                              where="the RAM system")
+        message = str(caught.exception)
+        self.assertIn("could not acknowledge sysupgrade start", message)
+        self.assertIn("verification-only continuation", message)
+
+
 if __name__ == "__main__":
     unittest.main()
