@@ -1330,8 +1330,14 @@ def ssh(host, cmd, timeout=120, check=True, passwords=None):
         if shutil.which("sshpass"):
             base = ["sshpass", "-e"] + base
             env = password_env(pw)
-        r = subprocess.run(base, capture_output=True, text=True,
-                           timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        try:
+            r = subprocess.run(base, capture_output=True, text=True,
+                               timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            # A dropped link must come back as a failed status, not a traceback:
+            # callers with check=False (the sysupgrade ack) turn it into Abort.
+            last = (124, f"timed out after {timeout}s")
+            break
         last = (r.returncode, (r.stdout + r.stderr).strip())
         if r.returncode == 0:
             return last
