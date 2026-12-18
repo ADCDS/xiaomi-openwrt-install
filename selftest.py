@@ -2136,7 +2136,7 @@ class _UpdateBox:
                  mtd=MTD, attached="19", lingers=0, lands_in="tmpfs",
                  memory=90000, ssid="Home", bad_copy=False, installed=None,
                  t_result="refuses", stamp_rc=0, reboots=True, bad_image=False,
-                 t_force_rc=0, nand=NAND_4BIT):
+                 t_force_rc=0, nand=NAND_4BIT, boot_rc=0):
         self.password, self.rootfs = password, rootfs
         self.nand = nand
         # In-place route: the release stamp, what sysupgrade -T says, and
@@ -2145,6 +2145,7 @@ class _UpdateBox:
         self.launched, self.forced_checks = False, 0
         self.stamp_rc, self.reboots, self.bad_image = stamp_rc, reboots, bad_image
         self.t_force_rc, self.boot, self.cleaned = t_force_rc, "boot-1", False
+        self.boot_rc = boot_rc
         self.board = devices.RD03V2.openwrt_board if board is None else board
         self.board_rc, self.mtd, self.attached = board_rc, mtd, attached
         self.lingers, self.lands_in, self.pivoted = lingers, lands_in, False
@@ -2209,7 +2210,8 @@ class _UpdateBox:
             return ((0, f"RD03V2_TAG='{self.installed}'\nRD03V2_BASE='x'\n")
                     if self.installed else (0, "RD03V2_NO_STAMP"))
         if "random/boot_id" in cmd:
-            return 0, self.boot
+            return ((0, self.boot) if self.boot_rc == 0
+                    else (self.boot_rc, "timed out after 120s"))
         if cmd.startswith("rm -f /tmp/fw.bin"):
             self.cleaned = True
             return 0, ""
@@ -2622,6 +2624,13 @@ def test_updater_in_place():
     r = _run_update(box, wired)
     check("a -T -F rejection stops before the launch and is removed",
           not box.launched and box.cleaned and "-T -F rejected" in (r.error or ""),
+          r.error or "")
+
+    box = _UpdateBox(installed="v2.1.2", boot_rc=124)
+    r = _run_update(box, wired)
+    check("a timed-out boot id read stops before upload and launch",
+          not box.launched and "cannot read" in (r.error or "")
+          and "boot id" in (r.error or "") and "timed out after 120s" in (r.error or ""),
           r.error or "")
 
     box = _UpdateBox(installed="v2.1.2", t_result="objects")

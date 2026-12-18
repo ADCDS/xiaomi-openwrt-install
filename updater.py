@@ -1411,11 +1411,12 @@ def flash_in_place(host, rel, images, args, profile, manifest, verify_transport,
 
     # Read while the router, often this host's way out, still answers.
     expected_revision = release.revision(rel, args.images)
-    _rc, boot_id = install.ssh(host, "cat /proc/sys/kernel/random/boot_id",
-                               check=False)
+    rc, boot_id = install.ssh(host, "cat /proc/sys/kernel/random/boot_id",
+                              check=False)
     boot_id = boot_id.strip()
-    if not boot_id:
-        raise Abort(f"cannot read {host}'s boot id; nothing was written")
+    if rc != 0 or not boot_id:
+        detail = f" (ssh rc {rc}: {boot_id})" if rc != 0 else ""
+        raise Abort(f"cannot read {host}'s boot id; nothing was written{detail}")
     # A kept configuration keeps the router's address, so verification goes
     # back to this host. A clean one comes up on the profile's default address.
     same_host = bool(args.config_backup or args.keep_settings)
