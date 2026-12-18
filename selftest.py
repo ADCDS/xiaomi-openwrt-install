@@ -3926,16 +3926,17 @@ def test_pivot_stage_tagging():
     roomy = {"ubi_kernel": {"index": 9, "size": 8192},
              "rootfs": {"index": 10, "size": 8192}}
 
-    def scripted(*, job_state="status= pid= active=0 lock=0", poll="fail:1",
-                 md5=None, discover=None, launch="rc=0", launch_rc=0,
-                 attached="ubi0 10\n", stale_md5=None):
-        seen = {"detached": False}
+    def scripted(*, job_state="status= pid= active=0 lock=0", job_state_rc=0,
+                 poll="fail:1", md5=None, discover=None, launch="rc=0",
+                 launch_rc=0, attached="ubi0 10\n", stale_md5=None):
+        seen = {"detached": False, "commands": [], "scp": []}
 
         def ssh(host, command, **kwargs):
+            seen["commands"].append(command)
             if command.startswith("for u in /sys/class/ubi/ubi"):
                 return 0, attached
             if command.startswith("s=$(cat /tmp/pv.status"):
-                return 0, job_state
+                return job_state_rc, job_state
             if command.startswith("md5sum /tmp/ini.ubi"):
                 return 0, md5 + "  /tmp/ini.ubi"
             if command.startswith("start-stop-daemon -S -b -x /tmp/pv.sh"):
@@ -3955,6 +3956,7 @@ def test_pivot_stage_tagging():
                 seen["detached"] = True
                 return 0, ""
             return 0, ""
+        ssh.seen = seen
         return ssh
 
     def run(iface=None, **kwargs):
@@ -3963,10 +3965,13 @@ def test_pivot_stage_tagging():
             image.flush()
             md5 = hashlib.md5(b"x" * 4096).hexdigest()
             ssh = scripted(md5=md5, **kwargs)
+            run.seen = ssh.seen
             patches = [
                 mock.patch.object(revert.restore, "mtd_map", return_value=roomy),
                 mock.patch.object(revert.install, "ssh", side_effect=ssh),
-                mock.patch.object(revert.install, "scp_to", return_value=None),
+                mock.patch.object(
+                    revert.install, "scp_to",
+                    side_effect=lambda host, local, remote: ssh.seen["scp"].append(remote)),
                 mock.patch.object(revert.install, "expected_volume",
                                   return_value=(b"x" * 4096, md5)),
                 mock.patch.object(revert.time, "sleep", return_value=None),
@@ -4013,6 +4018,18 @@ def test_pivot_stage_tagging():
     check("a timed-out launcher stays an unconfirmed write",
           getattr(error, "pivot_stage", None) == "write-unconfirmed",
           f"{getattr(error, 'pivot_stage', 'missing')}: {error}")
+
+    for label, kwargs in (
+            ("timed-out", {"job_state": "timed out after 120s", "job_state_rc": 124}),
+            ("malformed", {"job_state": "garbage", "job_state_rc": 0})):
+        error = run(**kwargs)
+        check(f"a {label} pivot-state read stops before any upload or launcher",
+              isinstance(error, revert.restore.RestoreError)
+              and "could not read pivot state" in str(error)
+              and run.seen["scp"] == []
+              and not [c for c in run.seen["commands"]
+                       if c.startswith("start-stop-daemon -S -b -x /tmp/pv.sh")],
+              f"{error}: {run.seen}")
 
     error = run(job_state="status=fail:1 pid=1234 active=0 lock=0")
     check("a failed pivot that cleaned its lock up is still an unconfirmed write",
