@@ -69,7 +69,7 @@ sync
 
 
 def remote_job_state(host, status_path, lock_dir):
-    _rc, state = install.ssh(
+    return install.ssh(
         host,
         f"s=$(cat {status_path} 2>/dev/null); "
         f"p=$(cat {lock_dir}/pid 2>/dev/null); "
@@ -77,7 +77,38 @@ def remote_job_state(host, status_path, lock_dir):
         f"printf 'status=%s pid=%s active=%s lock=%s' \"$s\" \"$p\" \"$a\" "
         f"\"$([ -d {lock_dir} ] && echo 1 || echo 0)\"",
         check=False)
-    return state
+
+
+PIVOT_STATE_KEYS = ("status", "pid", "active", "lock")
+
+
+def parse_job_state(rc, state):
+    """Parse a pivot-state reply, refusing to guess when the read failed.
+
+    A timeout or malformed reply used to look like an empty status, which
+    disabled the active/stale-write interlock and allowed an upload over a
+    pivot that might still be running. Fail closed before any write instead.
+    """
+    if rc != 0:
+        raise restore.RestoreError(
+            f"could not read pivot state (exit {rc}: {state.strip() or 'no output'}) "
+            "-- refusing to write before confirming no prior pivot is running")
+    reported = {}
+    for part in state.split():
+        key, sep, value = part.partition("=")
+        if not sep or key not in PIVOT_STATE_KEYS or key in reported:
+            raise restore.RestoreError(
+                f"could not read pivot state ({state.strip() or 'empty'}) "
+                "-- refusing to write before confirming no prior pivot is running")
+        reported[key] = value
+    if (set(reported) != set(PIVOT_STATE_KEYS)
+            or reported["active"] not in ("0", "1")
+            or reported["lock"] not in ("0", "1")
+            or (reported["pid"] and not reported["pid"].isdigit())):
+        raise restore.RestoreError(
+            f"could not read pivot state ({state.strip() or 'empty'}) "
+            "-- refusing to write before confirming no prior pivot is running")
+    return reported
 
 
 def kernel_volume_id(ubinfo_text):
@@ -227,13 +258,7 @@ def _pivot_to_ram(host, ubi_path, itb_path, iface, dry_run, fallback,
     # /tmp/pv.status or the lock behind. So the same state that drives the
     # decisions below is also the evidence that an attached device 9 on
     # ubi_kernel is this tool's own scratch and not something live.
-    state = remote_job_state(host, "/tmp/pv.status", "/tmp/pv.lock")
-    reported = {}
-    for part in state.split():
-        key, _, value = part.partition("=")
-        reported[key] = value
-    reuse_done = reported.get("status") == "done"
-    previous_pivot = bool(reported.get("status")) or reported.get("lock") == "1"
+    state_rc, state = remote_job_state(host, "/tmp/pv.status", "/tmp/pv.lock")
 
     # The same hard interlock the A/B path uses, for the same reason: mtd{k} is
     # the partition holding the only bootable kernel, so it must not be live.
@@ -285,6 +310,14 @@ def _pivot_to_ram(host, ubi_path, itb_path, iface, dry_run, fallback,
         raise restore.RestoreError(
             f"ubi_kernel (mtd{k}) has {', '.join(sorted(on_target))} attached at "
             "runtime; refusing to overwrite a partition that may be live")
+    # A failed or garbled state read must not look like "no previous pivot":
+    # that would skip the active/stale-write checks below and let an upload
+    # overwrite a ubiformat that may still be running. Validate it after the
+    # read-only live-target interlock, before any detach, upload or launcher.
+    reported = parse_job_state(state_rc, state)
+    reuse_done = reported.get("status") == "done"
+    previous_pivot = bool(reported.get("status")) or reported.get("lock") == "1"
+
     # Device 9 is this toolchain's reserved scratch number: install.verify_written,
     # restore.do_restore and read_back_kernel are its only users, and ubiattach
     # fails outright when the number is taken. A live device numbered 9 still
