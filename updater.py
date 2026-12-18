@@ -922,8 +922,11 @@ def log_diff(text, saved):
 # ---- configuration files of reinstalled packages (as dpkg asks) -------------
 
 def list_apk_new(host):
-    _rc, out = install.ssh(host, f"find /etc -name '*{APK_NEW}' 2>/dev/null",
-                           check=False)
+    rc, out = install.ssh(host, f"find /etc -name '*{APK_NEW}' 2>/dev/null",
+                          check=False)
+    if rc != 0:
+        raise Abort(f"cannot list {APK_NEW} files on {host}: "
+                    f"{out.strip() or f'exit {rc}'}")
     return {line.strip() for line in out.splitlines()
             if line.strip().startswith("/") and line.strip().endswith(APK_NEW)}
 
