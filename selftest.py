@@ -2136,7 +2136,7 @@ class _UpdateBox:
                  mtd=MTD, attached="19", lingers=0, lands_in="tmpfs",
                  memory=90000, ssid="Home", bad_copy=False, installed=None,
                  t_result="refuses", stamp_rc=0, reboots=True, bad_image=False,
-                 t_force_rc=0):
+                 t_force_rc=0, boot_rc=0):
         self.password, self.rootfs = password, rootfs
         # In-place route: the release stamp, what sysupgrade -T says, and
         # whether the detached sysupgrade was started.
@@ -2144,6 +2144,7 @@ class _UpdateBox:
         self.launched, self.forced_checks = False, 0
         self.stamp_rc, self.reboots, self.bad_image = stamp_rc, reboots, bad_image
         self.t_force_rc, self.boot, self.cleaned = t_force_rc, "boot-1", False
+        self.boot_rc = boot_rc
         self.board = devices.RD03V2.openwrt_board if board is None else board
         self.board_rc, self.mtd, self.attached = board_rc, mtd, attached
         self.lingers, self.lands_in, self.pivoted = lingers, lands_in, False
@@ -2208,7 +2209,8 @@ class _UpdateBox:
             return ((0, f"RD03V2_TAG='{self.installed}'\nRD03V2_BASE='x'\n")
                     if self.installed else (0, "RD03V2_NO_STAMP"))
         if "random/boot_id" in cmd:
-            return 0, self.boot
+            return ((0, self.boot) if self.boot_rc == 0
+                    else (self.boot_rc, "timed out after 120s"))
         if cmd.startswith("rm -f /tmp/fw.bin"):
             self.cleaned = True
             return 0, ""
@@ -2535,6 +2537,13 @@ def test_updater_in_place():
     r = _run_update(box, wired)
     check("a -T -F rejection stops before the launch and is removed",
           not box.launched and box.cleaned and "-T -F rejected" in (r.error or ""),
+          r.error or "")
+
+    box = _UpdateBox(installed="v2.1.2", boot_rc=124)
+    r = _run_update(box, wired)
+    check("a timed-out boot id read stops before upload and launch",
+          not box.launched and "cannot read" in (r.error or "")
+          and "boot id" in (r.error or "") and "timed out after 120s" in (r.error or ""),
           r.error or "")
 
     box = _UpdateBox(installed="v2.1.2", t_result="objects")
@@ -3917,20 +3926,21 @@ def test_pivot_stage_tagging():
     roomy = {"ubi_kernel": {"index": 9, "size": 8192},
              "rootfs": {"index": 10, "size": 8192}}
 
-    def scripted(*, job_state="status= pid= active=0 lock=0", poll="fail:1",
-                 md5=None, discover=None, launch="rc=0", attached="ubi0 10\n",
-                 stale_md5=None):
-        seen = {"detached": False}
+    def scripted(*, job_state="status= pid= active=0 lock=0", job_state_rc=0,
+                 poll="fail:1", md5=None, discover=None, launch="rc=0",
+                 launch_rc=0, attached="ubi0 10\n", stale_md5=None):
+        seen = {"detached": False, "commands": [], "scp": []}
 
         def ssh(host, command, **kwargs):
+            seen["commands"].append(command)
             if command.startswith("for u in /sys/class/ubi/ubi"):
                 return 0, attached
             if command.startswith("s=$(cat /tmp/pv.status"):
-                return 0, job_state
+                return job_state_rc, job_state
             if command.startswith("md5sum /tmp/ini.ubi"):
                 return 0, md5 + "  /tmp/ini.ubi"
             if command.startswith("start-stop-daemon -S -b -x /tmp/pv.sh"):
-                return 0, launch
+                return launch_rc, launch
             if command.startswith("cat /tmp/pv.status"):
                 return 0, poll
             if command.startswith("tail -20 /tmp/pv.log"):
@@ -3946,6 +3956,7 @@ def test_pivot_stage_tagging():
                 seen["detached"] = True
                 return 0, ""
             return 0, ""
+        ssh.seen = seen
         return ssh
 
     def run(iface=None, **kwargs):
@@ -3954,10 +3965,13 @@ def test_pivot_stage_tagging():
             image.flush()
             md5 = hashlib.md5(b"x" * 4096).hexdigest()
             ssh = scripted(md5=md5, **kwargs)
+            run.seen = ssh.seen
             patches = [
                 mock.patch.object(revert.restore, "mtd_map", return_value=roomy),
                 mock.patch.object(revert.install, "ssh", side_effect=ssh),
-                mock.patch.object(revert.install, "scp_to", return_value=None),
+                mock.patch.object(
+                    revert.install, "scp_to",
+                    side_effect=lambda host, local, remote: ssh.seen["scp"].append(remote)),
                 mock.patch.object(revert.install, "expected_volume",
                                   return_value=(b"x" * 4096, md5)),
                 mock.patch.object(revert.time, "sleep", return_value=None),
@@ -3999,6 +4013,23 @@ def test_pivot_stage_tagging():
     check("a launcher that refuses outright is not called a write",
           getattr(error, "pivot_stage", None) == "not-written",
           f"{getattr(error, 'pivot_stage', 'missing')}: {error}")
+
+    error = run(launch="timed out after 120s", launch_rc=124)
+    check("a timed-out launcher stays an unconfirmed write",
+          getattr(error, "pivot_stage", None) == "write-unconfirmed",
+          f"{getattr(error, 'pivot_stage', 'missing')}: {error}")
+
+    for label, kwargs in (
+            ("timed-out", {"job_state": "timed out after 120s", "job_state_rc": 124}),
+            ("malformed", {"job_state": "garbage", "job_state_rc": 0})):
+        error = run(**kwargs)
+        check(f"a {label} pivot-state read stops before any upload or launcher",
+              isinstance(error, revert.restore.RestoreError)
+              and "could not read pivot state" in str(error)
+              and run.seen["scp"] == []
+              and not [c for c in run.seen["commands"]
+                       if c.startswith("start-stop-daemon -S -b -x /tmp/pv.sh")],
+              f"{error}: {run.seen}")
 
     error = run(job_state="status=fail:1 pid=1234 active=0 lock=0")
     check("a failed pivot that cleaned its lock up is still an unconfirmed write",

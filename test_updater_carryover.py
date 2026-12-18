@@ -223,7 +223,8 @@ class ReinstallTests(unittest.TestCase):
             target.start()
             self.addCleanup(target.stop)
 
-    def router(self, world_old, *, installed=(), pinned="", fail=(), update_rc=(0,), lost=()):
+    def router(self, world_old, *, installed=(), pinned="", fail=(), update_rc=(0,), lost=(),
+               apk_new=(0, ""), db_result=None, world_result=None):
         added, updates = [], list(update_rc)
 
         def ssh(host, cmd, **kw):
@@ -231,11 +232,15 @@ class ReinstallTests(unittest.TestCase):
             if cmd == f"cat {updater.WORLD_OLD}":
                 return (0, world_old) if world_old is not None else (1, "No such file")
             if cmd.startswith("grep -E '^[Pp]:'"):
+                if db_result is not None:
+                    return db_result
                 return 0, "".join(f"P:{name}\n" for name in installed)
             if cmd == "cat /etc/apk/world":
+                if world_result is not None:
+                    return world_result
                 return 0, pinned
             if cmd.startswith("find /etc -name"):
-                return 0, ""
+                return apk_new
             if cmd.startswith("cat /etc/apk/repositories"):
                 return 0, ""            # no repository host: no resolver fallback
             if cmd == "apk update":
@@ -271,6 +276,32 @@ class ReinstallTests(unittest.TestCase):
         self.assertIn("failed: kmod-wireguard -- ", text)
         self.assertIn("installed: htop", text)
         self.assertIn("skipped: dnsmasq-full -- ", text)
+
+    def test_failed_apk_new_inventory_stops_before_installs(self):
+        ssh, added = self.router("htop\n", apk_new=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot list .*apk-new.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
+    def test_failed_installed_database_read_stops_before_installs(self):
+        ssh, added = self.router("kmod-nft-offload\nhtop\n",
+                                 pinned="kmod-nft-offload=6.6-r1\n",
+                                 db_result=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read the installed package database.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
+
+    def test_failed_world_read_stops_before_installs(self):
+        ssh, added = self.router("htop\n", installed=("htop",),
+                                 world_result=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read /etc/apk/world.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
 
     def test_libraries_come_back_but_tls_variants_are_listed(self):
         ssh, added = self.router("libpcap\nlibustream-openssl\nhtop\n")
@@ -526,6 +557,34 @@ class FlashInPlaceUndoTests(unittest.TestCase):
         self.assertFalse(self.flash(1, launch).committed)
         launch.assert_not_called()
 
+    def test_failed_boot_id_read_stops_before_upload(self):
+        args = updater.parse_args(["--yes"])
+        args.transport, args.discover, args.verify_interface = "wired", "eth0", "eth0"
+        undo = updater.CarryoverUndo()
+        undo.host = "h"
+        image = {"path": "/x/fw.bin", "sha256": "ab" * 32, "name": "fw.bin"}
+
+        def ssh(host, cmd, **kw):
+            self.assertTrue(cmd.startswith("cat /proc/sys/kernel/random/boot_id"))
+            return 124, "timed out after 120s"
+
+        with patch.object(install, "ssh", ssh), \
+             patch.object(install, "scp_to") as scp, \
+             patch.object(install, "neighbour_mac", return_value=None), \
+             patch.object(install, "update_resume_fields") as resume, \
+             patch.object(install, "launch_sysupgrade") as launch, \
+             patch.object(updater.release, "revision", return_value="r1"), \
+             patch.object(updater, "log"), patch.object(install, "log"):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read h's boot id.*timed out after 120s"):
+                updater.flash_in_place(
+                    "h", type("R", (), {"tag": "v9"})(), {"sysupgrade": image},
+                    args, None, "m.json", "wired", "v9", undo=undo)
+            scp.assert_not_called()
+            resume.assert_not_called()
+            launch.assert_not_called()
+        self.assertFalse(undo.committed)
+
     def test_committed_before_sysupgrade_starts(self):
         seen = []
 
@@ -692,6 +751,13 @@ class ApkNewReviewTests(unittest.TestCase):
                                                  "/etc/config/b.apk-new"})
         self.assertEqual(result, [])
         asked.assert_not_called()
+
+    def test_failed_inventory_raises_instead_of_empty_set(self):
+        def ssh(host, cmd, **kw):
+            return 124, "timed out after 120s"
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort, r"cannot list .*apk-new.*timed out"):
+                updater.review_apk_new("h", self.tmp.name, set(), assume_yes=True)
 
     def test_decisions_reach_the_summary(self):
         with tempfile.TemporaryDirectory() as outdir, patch.object(updater, "log"):

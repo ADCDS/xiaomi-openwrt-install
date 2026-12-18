@@ -726,9 +726,15 @@ def reinstall_packages(host, outdir, deadline_s=None, assume_yes=True):
               "built for the running firmware; a kmod that it lacks fails and "
               "is listed below"))
 
-    _rc, db = install.ssh(host, "grep -E '^[Pp]:' /lib/apk/db/installed", check=False)
+    db_rc, db = install.ssh(host, "grep -E '^[Pp]:' /lib/apk/db/installed", check=False)
+    if db_rc != 0:
+        raise Abort(f"cannot read the installed package database on {host}: "
+                    f"{db.strip() or f'exit {db_rc}'}")
     have = installed_names(db)
-    _rc, world_now = install.ssh(host, "cat /etc/apk/world", check=False)
+    world_rc, world_now = install.ssh(host, "cat /etc/apk/world", check=False)
+    if world_rc != 0:
+        raise Abort(f"cannot read /etc/apk/world on {host}: "
+                    f"{world_now.strip() or f'exit {world_rc}'}")
     pinned = pinned_names(world_now)
     missing = []
     for name in wanted:
@@ -922,8 +928,11 @@ def log_diff(text, saved):
 # ---- configuration files of reinstalled packages (as dpkg asks) -------------
 
 def list_apk_new(host):
-    _rc, out = install.ssh(host, f"find /etc -name '*{APK_NEW}' 2>/dev/null",
-                           check=False)
+    rc, out = install.ssh(host, f"find /etc -name '*{APK_NEW}' 2>/dev/null",
+                          check=False)
+    if rc != 0:
+        raise Abort(f"cannot list {APK_NEW} files on {host}: "
+                    f"{out.strip() or f'exit {rc}'}")
     return {line.strip() for line in out.splitlines()
             if line.strip().startswith("/") and line.strip().endswith(APK_NEW)}
 
@@ -1410,11 +1419,12 @@ def flash_in_place(host, rel, images, args, profile, manifest, verify_transport,
 
     # Read while the router, often this host's way out, still answers.
     expected_revision = release.revision(rel, args.images)
-    _rc, boot_id = install.ssh(host, "cat /proc/sys/kernel/random/boot_id",
-                               check=False)
+    rc, boot_id = install.ssh(host, "cat /proc/sys/kernel/random/boot_id",
+                              check=False)
     boot_id = boot_id.strip()
-    if not boot_id:
-        raise Abort(f"cannot read {host}'s boot id; nothing was written")
+    if rc != 0 or not boot_id:
+        detail = f" (ssh rc {rc}: {boot_id})" if rc != 0 else ""
+        raise Abort(f"cannot read {host}'s boot id; nothing was written{detail}")
     # A kept configuration keeps the router's address, so verification goes
     # back to this host. A clean one comes up on the profile's default address.
     same_host = bool(args.config_backup or args.keep_settings)
