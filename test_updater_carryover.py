@@ -224,7 +224,7 @@ class ReinstallTests(unittest.TestCase):
             self.addCleanup(target.stop)
 
     def router(self, world_old, *, installed=(), pinned="", fail=(), update_rc=(0,), lost=(),
-               apk_new=(0, "")):
+               apk_new=(0, ""), db_result=None, world_result=None):
         added, updates = [], list(update_rc)
 
         def ssh(host, cmd, **kw):
@@ -232,8 +232,12 @@ class ReinstallTests(unittest.TestCase):
             if cmd == f"cat {updater.WORLD_OLD}":
                 return (0, world_old) if world_old is not None else (1, "No such file")
             if cmd.startswith("grep -E '^[Pp]:'"):
+                if db_result is not None:
+                    return db_result
                 return 0, "".join(f"P:{name}\n" for name in installed)
             if cmd == "cat /etc/apk/world":
+                if world_result is not None:
+                    return world_result
                 return 0, pinned
             if cmd.startswith("find /etc -name"):
                 return apk_new
@@ -278,6 +282,24 @@ class ReinstallTests(unittest.TestCase):
         with patch.object(install, "ssh", ssh):
             with self.assertRaisesRegex(install.Abort,
                                         r"cannot list .*apk-new.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
+    def test_failed_installed_database_read_stops_before_installs(self):
+        ssh, added = self.router("kmod-nft-offload\nhtop\n",
+                                 pinned="kmod-nft-offload=6.6-r1\n",
+                                 db_result=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read the installed package database.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
+
+    def test_failed_world_read_stops_before_installs(self):
+        ssh, added = self.router("htop\n", installed=("htop",),
+                                 world_result=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read /etc/apk/world.*timed out after 120s"):
                 updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
         self.assertEqual(added, [])
 
