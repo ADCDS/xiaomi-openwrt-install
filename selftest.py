@@ -3918,8 +3918,8 @@ def test_pivot_stage_tagging():
              "rootfs": {"index": 10, "size": 8192}}
 
     def scripted(*, job_state="status= pid= active=0 lock=0", poll="fail:1",
-                 md5=None, discover=None, launch="rc=0", attached="ubi0 10\n",
-                 stale_md5=None):
+                 md5=None, discover=None, launch="rc=0", launch_rc=0,
+                 attached="ubi0 10\n", stale_md5=None):
         seen = {"detached": False}
 
         def ssh(host, command, **kwargs):
@@ -3930,7 +3930,7 @@ def test_pivot_stage_tagging():
             if command.startswith("md5sum /tmp/ini.ubi"):
                 return 0, md5 + "  /tmp/ini.ubi"
             if command.startswith("start-stop-daemon -S -b -x /tmp/pv.sh"):
-                return 0, launch
+                return launch_rc, launch
             if command.startswith("cat /tmp/pv.status"):
                 return 0, poll
             if command.startswith("tail -20 /tmp/pv.log"):
@@ -3998,6 +3998,11 @@ def test_pivot_stage_tagging():
     error = run(launch="start-stop-daemon: not found")
     check("a launcher that refuses outright is not called a write",
           getattr(error, "pivot_stage", None) == "not-written",
+          f"{getattr(error, 'pivot_stage', 'missing')}: {error}")
+
+    error = run(launch="timed out after 120s", launch_rc=124)
+    check("a timed-out launcher stays an unconfirmed write",
+          getattr(error, "pivot_stage", None) == "write-unconfirmed",
           f"{getattr(error, 'pivot_stage', 'missing')}: {error}")
 
     error = run(job_state="status=fail:1 pid=1234 active=0 lock=0")
