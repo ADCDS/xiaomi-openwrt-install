@@ -526,6 +526,34 @@ class FlashInPlaceUndoTests(unittest.TestCase):
         self.assertFalse(self.flash(1, launch).committed)
         launch.assert_not_called()
 
+    def test_failed_boot_id_read_stops_before_upload(self):
+        args = updater.parse_args(["--yes"])
+        args.transport, args.discover, args.verify_interface = "wired", "eth0", "eth0"
+        undo = updater.CarryoverUndo()
+        undo.host = "h"
+        image = {"path": "/x/fw.bin", "sha256": "ab" * 32, "name": "fw.bin"}
+
+        def ssh(host, cmd, **kw):
+            self.assertTrue(cmd.startswith("cat /proc/sys/kernel/random/boot_id"))
+            return 124, "timed out after 120s"
+
+        with patch.object(install, "ssh", ssh), \
+             patch.object(install, "scp_to") as scp, \
+             patch.object(install, "neighbour_mac", return_value=None), \
+             patch.object(install, "update_resume_fields") as resume, \
+             patch.object(install, "launch_sysupgrade") as launch, \
+             patch.object(updater.release, "revision", return_value="r1"), \
+             patch.object(updater, "log"), patch.object(install, "log"):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot read h's boot id.*timed out after 120s"):
+                updater.flash_in_place(
+                    "h", type("R", (), {"tag": "v9"})(), {"sysupgrade": image},
+                    args, None, "m.json", "wired", "v9", undo=undo)
+            scp.assert_not_called()
+            resume.assert_not_called()
+            launch.assert_not_called()
+        self.assertFalse(undo.committed)
+
     def test_committed_before_sysupgrade_starts(self):
         seen = []
 
