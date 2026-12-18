@@ -726,9 +726,15 @@ def reinstall_packages(host, outdir, deadline_s=None, assume_yes=True):
               "built for the running firmware; a kmod that it lacks fails and "
               "is listed below"))
 
-    _rc, db = install.ssh(host, "grep -E '^[Pp]:' /lib/apk/db/installed", check=False)
+    db_rc, db = install.ssh(host, "grep -E '^[Pp]:' /lib/apk/db/installed", check=False)
+    if db_rc != 0:
+        raise Abort(f"cannot read the installed package database on {host}: "
+                    f"{db.strip() or f'exit {db_rc}'}")
     have = installed_names(db)
-    _rc, world_now = install.ssh(host, "cat /etc/apk/world", check=False)
+    world_rc, world_now = install.ssh(host, "cat /etc/apk/world", check=False)
+    if world_rc != 0:
+        raise Abort(f"cannot read /etc/apk/world on {host}: "
+                    f"{world_now.strip() or f'exit {world_rc}'}")
     pinned = pinned_names(world_now)
     missing = []
     for name in wanted:
