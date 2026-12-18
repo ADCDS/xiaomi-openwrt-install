@@ -223,7 +223,8 @@ class ReinstallTests(unittest.TestCase):
             target.start()
             self.addCleanup(target.stop)
 
-    def router(self, world_old, *, installed=(), pinned="", fail=(), update_rc=(0,), lost=()):
+    def router(self, world_old, *, installed=(), pinned="", fail=(), update_rc=(0,), lost=(),
+               apk_new=(0, "")):
         added, updates = [], list(update_rc)
 
         def ssh(host, cmd, **kw):
@@ -235,7 +236,7 @@ class ReinstallTests(unittest.TestCase):
             if cmd == "cat /etc/apk/world":
                 return 0, pinned
             if cmd.startswith("find /etc -name"):
-                return 0, ""
+                return apk_new
             if cmd.startswith("cat /etc/apk/repositories"):
                 return 0, ""            # no repository host: no resolver fallback
             if cmd == "apk update":
@@ -271,6 +272,14 @@ class ReinstallTests(unittest.TestCase):
         self.assertIn("failed: kmod-wireguard -- ", text)
         self.assertIn("installed: htop", text)
         self.assertIn("skipped: dnsmasq-full -- ", text)
+
+    def test_failed_apk_new_inventory_stops_before_installs(self):
+        ssh, added = self.router("htop\n", apk_new=(124, "timed out after 120s"))
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort,
+                                        r"cannot list .*apk-new.*timed out after 120s"):
+                updater.reinstall_packages("h", self.tmp.name, deadline_s=1)
+        self.assertEqual(added, [])
 
     def test_libraries_come_back_but_tls_variants_are_listed(self):
         ssh, added = self.router("libpcap\nlibustream-openssl\nhtop\n")
@@ -720,6 +729,13 @@ class ApkNewReviewTests(unittest.TestCase):
                                                  "/etc/config/b.apk-new"})
         self.assertEqual(result, [])
         asked.assert_not_called()
+
+    def test_failed_inventory_raises_instead_of_empty_set(self):
+        def ssh(host, cmd, **kw):
+            return 124, "timed out after 120s"
+        with patch.object(install, "ssh", ssh):
+            with self.assertRaisesRegex(install.Abort, r"cannot list .*apk-new.*timed out"):
+                updater.review_apk_new("h", self.tmp.name, set(), assume_yes=True)
 
     def test_decisions_reach_the_summary(self):
         with tempfile.TemporaryDirectory() as outdir, patch.object(updater, "log"):
