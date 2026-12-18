@@ -372,10 +372,12 @@ def _pivot_to_ram(host, ubi_path, itb_path, iface, dry_run, fallback,
             check=False)
         log(f"[1] launch: {out.strip()}")
         if "rc=0" not in out:
-            # The launcher answered and refused, so no ubiformat started. A
-            # transport error above leaves the flag set instead, which is the
-            # conservative direction: a write may have begun.
-            phase["written"] = False
+            # Only an answer from the launcher proves it refused before
+            # starting ubiformat. A timeout (rc=124) or transport error
+            # (rc=255) leaves the flag set: start-stop-daemon -b may already
+            # have detached, so tag the failure as an unconfirmed write.
+            if rc == 0:
+                phase["written"] = False
             raise restore.RestoreError(f"pivot launcher failed: {out!r}")
 
         deadline = time.time() + 300
