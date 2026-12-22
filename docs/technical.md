@@ -491,8 +491,10 @@ refuses unless `rootfs_type` is `tmpfs`; `revert.py` does the pivot for you.
     and on an 8-bit unit also checks the device tree of the image sysupgrade is
     about to write, since a separately booted RAM system may come from another
     release. It fails closed if it cannot read either.
-  - Not covered yet: `updater.py` and `revert.py` given an explicit older tag
-    on an 8-bit unit that already runs a release which follows the chip.
+  - `updater.py` and `revert.py` apply it too when given an older tag, from the
+    installed system's reading and before anything is written: an 8-bit unit
+    that went back to such a release would not boot
+    ([firmware issue #66](https://github.com/ADCDS/openwrt-xiaomi-ax3000t-rd03v2/issues/66)).
 - **Every detached command proves it started.** `start-stop-daemon -S` refuses
   to launch when it matches a running process, and it matches on the `-x`
   binary — pointing it at `/bin/sh` finds the command channel's own shell and

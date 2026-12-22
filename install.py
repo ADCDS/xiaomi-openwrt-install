@@ -297,6 +297,39 @@ def require_flashable_nand(geometry, rel, images):
         "sysupgrade writes follows the chip")
 
 
+def require_readable_nand(host, rel, images):
+    """Before anything is written from an installed OpenWrt: refuse a release
+    that cannot read this unit's NAND (updater.py and revert.py, given an older
+    tag). The same rule as above. The running system reads its own flash, so on
+    a 4-bit unit there is nothing to check; missing values fail closed, since
+    the next step writes the kernel partition.
+    """
+    tag = getattr(rel, "tag", "this release")
+    geometry = nand_geometry(lambda cmd: ssh(host, cmd, check=False))
+    need8 = nand_needs_8bit(geometry)
+    if need8 is None:
+        raise Abort("could not read the NAND's ECC strength and spare area "
+                    f"from {host} (/sys/class/mtd/mtd0); nothing was written")
+    log(f"[1] NAND ECC: {geometry.get('ecc_strength', '?')}-bit "
+        f"(page {geometry.get('writesize', '?')}+{geometry.get('oobsize', '?')} B)")
+    if not need8:
+        return
+    try:
+        forced = dtbread.release_nand_ecc(images)
+    except (dtbread.DtbError, OSError) as exc:
+        raise NandUnreadable(
+            f"{_nand_8bit_unit(geometry)}, and {tag}'s device tree cannot be "
+            f"read to tell whether it does too ({exc}). Nothing was written. "
+            f"See {ISSUE7}")
+    if forced is not None and forced != 8:
+        raise NandUnreadable(
+            f"{_nand_8bit_unit(geometry)}. {tag}'s device tree forces "
+            f"{forced}-bit ECC, so it cannot read this router's flash. The "
+            "oldest release that can is v2.1.4. Nothing was written. "
+            f"See {ISSUE7}")
+    log(f"[1] NAND ECC: 8-bit unit, and {tag} follows the chip")
+
+
 def preflight(ch, rel, images, assume_yes, profile, destdir=None):
     """Everything that must be true before a single byte is written."""
     facts = {}

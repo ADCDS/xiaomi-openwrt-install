@@ -496,6 +496,8 @@ def main():
     log(f"[*] RAM-image NAND gate: PASS -- {why}")
 
     if rtype != "tmpfs":
+        # Already in RAM, the pair is not used: the RAM system is up as it is.
+        install.require_readable_nand(host, rel, {"initramfs_itb": {"path": itb}})
         log(t("\n=== step 1: pivot into the RAM initramfs ==="))
         if args.transport == "wifi":
             log(t("[1] when the installed network disappears, join {ssid!r} with "

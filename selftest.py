@@ -2136,8 +2136,9 @@ class _UpdateBox:
                  mtd=MTD, attached="19", lingers=0, lands_in="tmpfs",
                  memory=90000, ssid="Home", bad_copy=False, installed=None,
                  t_result="refuses", stamp_rc=0, reboots=True, bad_image=False,
-                 t_force_rc=0):
+                 t_force_rc=0, nand=NAND_4BIT):
         self.password, self.rootfs = password, rootfs
+        self.nand = nand
         # In-place route: the release stamp, what sysupgrade -T says, and
         # whether the detached sysupgrade was started.
         self.installed, self.t_result = installed, t_result
@@ -2199,7 +2200,7 @@ class _UpdateBox:
         if "flash_type" in cmd:
             return 0, "flash_type=11\nfw_rc=0"
         if "/sys/class/mtd/mtd0/" in cmd:
-            return 0, NAND_4BIT
+            return 0, self.nand
         if "uci -q get wireless" in cmd:
             return (0, self.ssid) if self.ssid else (1, "")
         if "rd03v2-release" in cmd:
@@ -2247,8 +2248,11 @@ class _UpdateBox:
 
 def _run_update(box, argv, *, transports=None, route="eth0", routes=(), nand=(True, "ok"),
                 backup=None, deadline=None, pivot_error=None, pivot_stage=None,
-                tag="v2.1.1", verify_fails=False):
-    """updater.main() against `box`; returns what it did and how it ended."""
+                tag="v2.1.1", verify_fails=False, forced_ecc="unreadable"):
+    """updater.main() against `box`; returns what it did and how it ended.
+
+    `forced_ecc` is the ECC strength the release's device trees force, None when
+    they follow the chip; by default the images carry no device tree at all."""
     import contextlib
     import types
     import updater
@@ -2263,6 +2267,9 @@ def _run_update(box, argv, *, transports=None, route="eth0", routes=(), nand=(Tr
             with open(path, "wb") as fh:
                 fh.write(kind.encode())
             images[kind] = {"name": kind, "path": path, "sha256": "x", "verified": True}
+        if forced_ecc != "unreadable":
+            for kind, image in _ecc_images(tmp, forced_ecc).items():
+                images[kind].update(image)
         def archive(path, members):
             with tarfile.open(path, "w:gz") as tf:
                 for name, body in members.items():
@@ -2436,6 +2443,86 @@ def test_updater_key_auth():
               all(offer == [""] for offer in box.offered), str(box.offered))
     finally:
         install.KEY_AUTH = saved
+
+
+def test_older_release_nand_gate():
+    """Firmware issue #66: updater.py and revert.py, given an older tag."""
+    import contextlib
+    import revert
+    print("\n[updater, revert: a release that cannot read this unit's NAND]")
+    wired = ["--interface", "eth0"]
+    eight = "ecc_strength 8\noobsize 128\nwritesize 2048\n"
+
+    def untouched(box, r):
+        return not (r.pivots or r.flash or box.launched or r.uploads)
+
+    for tag, route in (("v2.1.3", "in place"), ("v1.14", "through the RAM installer")):
+        box = _UpdateBox(installed="v2.1.4", nand=eight, t_result="accepts")
+        r = _run_update(box, wired, tag=tag, forced_ecc=4)
+        check(f"an 8-bit unit is refused {tag} {route}, before anything is written",
+              "forces 4-bit" in (r.error or "") and "v2.1.4" in r.error
+              and untouched(box, r), r.error or "no error")
+    box = _UpdateBox(installed="v2.1.4", nand=eight, t_result="accepts")
+    r = _run_update(box, wired, tag="v2.1.5", forced_ecc=None)
+    check("an 8-bit unit takes a release that follows the chip",
+          r.error is None and box.launched, r.error or "")
+    box = _UpdateBox(installed="v2.1.4", nand=eight, t_result="accepts")
+    r = _run_update(box, wired, tag="v2.1.5")
+    check("an 8-bit unit is refused a release whose device tree cannot be read",
+          "cannot be read" in (r.error or "") and untouched(box, r), r.error or "no error")
+    box = _UpdateBox(installed="v2.1.4", t_result="accepts")
+    r = _run_update(box, wired, tag="v2.1.3", forced_ecc=4)
+    check("a 4-bit unit still goes back to v2.1.3", r.error is None and box.launched,
+          r.error or "")
+    box = _UpdateBox(installed="v2.1.4", nand="ecc_strength \noobsize \n", t_result="accepts")
+    r = _run_update(box, wired, tag="v2.1.3", forced_ecc=4)
+    check("an unreadable NAND geometry stops the update",
+          "could not read the NAND" in (r.error or "") and untouched(box, r),
+          r.error or "no error")
+
+    def run_revert(rootfs, nand, strength):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            images = _ecc_images(tmp, strength)
+            pivot = mock.Mock(side_effect=RuntimeError("pivot reached"))
+            for target, name, value in (
+                    (release, "resolve", mock.Mock(return_value=_fake_release("v2.1.3"))),
+                    (revert, "verified_ram_images", mock.Mock(return_value=(
+                        images["initramfs_ubi"]["path"], images["initramfs_itb"]["path"]))),
+                    (restore, "carve", mock.Mock(return_value=(b"", "x", True))),
+                    (restore, "inspect", mock.Mock()),
+                    (restore, "require_trusted_image", mock.Mock()),
+                    (install, "check_is_openwrt_ram", mock.Mock()),
+                    (install, "require_host_tools", mock.Mock()),
+                    (install, "ssh", mock.Mock(return_value=(0, nand))),
+                    (revert, "state_of", mock.Mock(return_value=("board", rootfs))),
+                    (revert, "require_nand_support", mock.Mock(return_value="ok")),
+                    (revert, "pivot_to_ram", pivot),
+                    (restore, "check_target",
+                     mock.Mock(side_effect=RuntimeError("restore reached")))):
+                stack.enter_context(mock.patch.object(target, name, value))
+            stack.enter_context(mock.patch.object(
+                sys, "argv", ["revert.py", "--device", "rd03v2", "stock.bin",
+                              "--host", "192.168.1.1", "--yes"]))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            try:
+                revert.main()
+            except (RuntimeError, install.Abort) as exc:
+                return exc, pivot.called
+        return None, pivot.called
+
+    exc, pivoted = run_revert("overlay", eight, 4)
+    check("revert refuses a RAM image that cannot read an 8-bit unit, before the pivot",
+          isinstance(exc, install.NandUnreadable) and not pivoted
+          and revert.is_reported_failure(exc), repr(exc)[:90])
+    exc, pivoted = run_revert("overlay", eight, None)
+    check("revert pivots an 8-bit unit with a RAM image that follows the chip",
+          pivoted and str(exc) == "pivot reached", repr(exc)[:90])
+    exc, pivoted = run_revert("overlay", NAND_4BIT, 4)
+    check("revert pivots a 4-bit unit with any RAM image",
+          pivoted and str(exc) == "pivot reached", repr(exc)[:90])
+    exc, pivoted = run_revert("tmpfs", eight, 4)
+    check("revert from a running RAM system does not look at a RAM image it won't use",
+          not pivoted and str(exc) == "restore reached", repr(exc)[:90])
 
 
 def test_updater_in_place():
@@ -4054,6 +4141,7 @@ def main():
     test_dtbread()
     test_updater()
     test_updater_in_place()
+    test_older_release_nand_gate()
     test_updater_key_auth()
     test_default_routes_fail_closed()
     test_update_verification()

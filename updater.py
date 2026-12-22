@@ -1199,6 +1199,7 @@ def preflight(host, profile, rel, images, images_dir, router_iface=None,
     log(f"[1] {host}: {board}, rootfs_type={rootfs}")
     why = revert.require_nand_support(host, rel, profile, images_dir)
     log(f"[1] NAND gate: PASS -- {why}")
+    install.require_readable_nand(host, rel, images)
     if rootfs == "tmpfs":
         return rootfs, "ram", ""
     if rootfs != "overlay":
